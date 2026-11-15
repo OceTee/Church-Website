@@ -202,7 +202,8 @@ The database is **SQLite-compatible libSQL**: Turso in production, a local `serv
 | `transcriptions` | Transcription jobs: recording, status, progress, draft text, GitHub run link |
 | `admins` | The admin account: scrypt password hash, salt, password version |
 | `rate_limits` | Per-IP request counters for sign-in, password changes and the contact form |
-| `app_meta` | One-off flags and the Telegram bot's saved login session |
+| `telegram_sessions` | The pool of Telegram bot login sessions, each leased by one request at a time |
+| `app_meta` | One-off flags |
 | `gallery` | Legacy uploaded photos (no longer shown) |
 
 Content that expires cleans up after itself: past birthdays are deleted along with their photos, and past events disappear from the public pages.
@@ -231,7 +232,7 @@ Why MTProto rather than the usual Bot API: the Bot API can only download files u
 
 **How audio streaming works:** the browser's `<audio>` element asks for byte ranges (`Range: bytes=…`). The API answers each with a `206 Partial Content` of **at most 2 MB**, fetched from Telegram in 512 KB pieces, and the browser asks for the next range as it plays. So a 100 MB recording starts playing in a second or two, skipping ahead jumps straight there, and no single request comes anywhere near Vercel's limits.
 
-The bot's login session is saved in `app_meta`, so cold starts reuse it rather than logging in again, which Telegram would soon rate-limit.
+Telegram cancels a login session the moment it is used from two connections at once, and Vercel runs several copies of the API in parallel. So the bot's sessions live in a small pool (`telegram_sessions`): each request leases one nobody else is using, connects, does its work, disconnects and hands it back. A new session (one bot login) is only created when every existing one is busy, which keeps logins rare enough to avoid Telegram's rate limits. If Telegram ever cancels a session anyway, it is thrown away and the request retried on another.
 
 ### Sermon transcription (`transcriptions.js` + `transcriber/`)
 

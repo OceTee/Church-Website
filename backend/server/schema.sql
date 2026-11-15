@@ -71,6 +71,18 @@ CREATE TABLE IF NOT EXISTS transcriptions (
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Telegram login sessions for the audio streaming bot. Each request leases one,
+-- so no session is ever used by two server copies at once (Telegram cancels a
+-- session that is). See withTelegram() in telegram.js.
+CREATE TABLE IF NOT EXISTS telegram_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session TEXT NOT NULL DEFAULT '',
+    leasedBy TEXT,
+    leasedUntil INTEGER NOT NULL DEFAULT 0,
+    lastUsed INTEGER NOT NULL DEFAULT 0,
+    createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Single admin identity. The password is stored as a scrypt hash + salt, never
 -- as plaintext, and `passwordVersion` is bumped on every change so that all
 -- previously issued session tokens are invalidated.

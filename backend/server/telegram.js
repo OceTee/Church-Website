@@ -15,6 +15,7 @@
 
 import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
+import crypto from "crypto";
 import bigInt from "big-integer";
 import { query, run } from "./db.js";
 
@@ -34,7 +35,6 @@ const PART_SIZE = 512 * 1024;
 // of small requests, each well inside a serverless function's limits.
 export const STREAM_CHUNK_BYTES = 4 * PART_SIZE;
 
-const SESSION_KEY = "telegram_session";
 
 // ---------------------------------------------------------------------------
 // Public web preview scraping
@@ -180,54 +180,107 @@ export function isStreamingConfigured() {
     );
 }
 
-let clientPromise = null;
+// Telegram cancels a login session ("AUTH_KEY_DUPLICATED") the moment it is
+// used from two connections at once, and Vercel runs several copies of this
+// API in parallel. So sessions are never shared: they sit in a small pool in
+// the database, each request leases a free one, connects, does its work,
+// disconnects and hands it back. A new session (one bot login) is only made
+// when every existing one is in use, which keeps logins rare enough to stay
+// clear of Telegram's flood limits.
+const LEASE_MS = 10 * 60 * 1000; // longer than any request may run on Vercel
+const MAX_SESSIONS = 8;
+const LEASE_WAIT_MS = 500;
+const LEASE_ATTEMPTS = 30;
+const DEAD_SESSION = /AUTH_KEY_(DUPLICATED|UNREGISTERED|INVALID)|SESSION_(REVOKED|EXPIRED)|USER_DEACTIVATED/;
 
-async function loadSavedSession() {
-    try {
-        const rows = await query("SELECT value FROM app_meta WHERE key = ?", [SESSION_KEY]);
-        return rows[0]?.value || "";
-    } catch {
-        return "";
-    }
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isDeadSessionError(error) {
+    return DEAD_SESSION.test(error?.errorMessage || error?.message || "");
 }
 
-async function saveSession(value) {
-    try {
-        await run(
-            "INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [SESSION_KEY, value]
+/** Leases a free session from the pool, adding one if all are busy. */
+async function leaseSession() {
+    const token = crypto.randomUUID();
+    for (let attempt = 0; attempt < LEASE_ATTEMPTS; attempt += 1) {
+        const now = Date.now();
+        // One statement, so two copies can never lease the same row.
+        const rows = await query(
+            `UPDATE telegram_sessions SET leasedBy = ?, leasedUntil = ?
+             WHERE id = (SELECT id FROM telegram_sessions WHERE leasedUntil < ? ORDER BY lastUsed DESC LIMIT 1)
+             RETURNING id, session`,
+            [token, now + LEASE_MS, now]
         );
-    } catch (error) {
-        console.warn("[telegram] Could not save the session:", error.message);
+        if (rows[0]) return { id: Number(rows[0].id), session: rows[0].session || "", token };
+
+        const [{ count }] = await query("SELECT COUNT(*) AS count FROM telegram_sessions");
+        if (Number(count) < MAX_SESSIONS) {
+            const { lastID } = await run(
+                "INSERT INTO telegram_sessions (session, leasedBy, leasedUntil) VALUES ('', ?, ?)",
+                [token, now + LEASE_MS]
+            );
+            return { id: lastID, session: "", token };
+        }
+        await sleep(LEASE_WAIT_MS);
     }
+    throw new Error("All Telegram connections are busy. Please try again shortly.");
+}
+
+async function releaseSession(lease) {
+    await run(
+        "UPDATE telegram_sessions SET leasedBy = NULL, leasedUntil = 0, lastUsed = ? WHERE id = ? AND leasedBy = ?",
+        [Date.now(), lease.id, lease.token]
+    ).catch((error) => console.warn("[telegram] Could not release a session:", error.message));
+}
+
+async function discardSession(lease) {
+    await run("DELETE FROM telegram_sessions WHERE id = ?", [lease.id]).catch(() => {});
+}
+
+async function closeClient(client) {
+    // destroy() closes every connection, including ones to other data
+    // centres. Bounded, because a hung close must not hold the request open.
+    await Promise.race([client.destroy().catch(() => {}), sleep(5000)]);
 }
 
 /**
- * One connected client per server instance. The login session is kept in the
- * database so cold starts reuse it: logging a bot in afresh on every start
- * would quickly hit Telegram's flood limits.
+ * Runs `fn(client)` with a connected client on a session no one else is
+ * using. If Telegram has cancelled the session, it is thrown away and `fn`
+ * retried once on another, as long as `canRetry()` says nothing has been sent
+ * to the visitor yet.
  */
-function getClient() {
-    if (!clientPromise) {
-        clientPromise = (async () => {
-            const session = new StringSession(await loadSavedSession());
-            const client = new TelegramClient(
-                session,
-                Number(process.env.TELEGRAM_API_ID),
-                process.env.TELEGRAM_API_HASH,
-                { connectionRetries: 3, autoReconnect: true }
-            );
-            client.setLogLevel("error");
-            await client.start({ botAuthToken: process.env.TELEGRAM_BOT_TOKEN });
-            const saved = client.session.save();
-            if (saved) await saveSession(saved);
-            return client;
-        })().catch((error) => {
-            clientPromise = null;
-            throw error;
-        });
+async function withTelegram(fn, { canRetry = () => true } = {}) {
+    for (let attempt = 0; ; attempt += 1) {
+        const lease = await leaseSession();
+        const client = new TelegramClient(
+            new StringSession(lease.session),
+            Number(process.env.TELEGRAM_API_ID),
+            process.env.TELEGRAM_API_HASH,
+            { connectionRetries: 2, autoReconnect: false }
+        );
+        client.setLogLevel("error");
+        let loggedIn = Boolean(lease.session);
+        let dead = false;
+        try {
+            if (lease.session) {
+                await client.connect();
+            } else {
+                await client.start({ botAuthToken: process.env.TELEGRAM_BOT_TOKEN });
+                await run("UPDATE telegram_sessions SET session = ? WHERE id = ?", [client.session.save(), lease.id]);
+                loggedIn = true;
+                console.log(`[telegram] Logged in a new session (#${lease.id}).`);
+            }
+            return await fn(client);
+        } catch (error) {
+            dead = isDeadSessionError(error);
+            if (dead) console.warn(`[telegram] Session #${lease.id} was cancelled by Telegram; discarding it.`);
+            if (!dead || attempt >= 1 || !canRetry()) throw error;
+        } finally {
+            await closeClient(client);
+            if (dead || !loggedIn) await discardSession(lease);
+            else await releaseSession(lease);
+        }
     }
-    return clientPromise;
 }
 
 const messageCache = new Map();
@@ -252,7 +305,7 @@ function audioDetails(message) {
 }
 
 /** Fetches audio details for the given post ids, from cache where fresh. */
-async function getAudioMessages(ids, { refresh = false } = {}) {
+async function getAudioMessages(ids, { refresh = false, client = null } = {}) {
     const result = new Map();
     const missing = [];
     for (const id of ids) {
@@ -262,8 +315,8 @@ async function getAudioMessages(ids, { refresh = false } = {}) {
     }
 
     if (missing.length > 0) {
-        const client = await getClient();
-        const messages = await client.getMessages(AUDIO_CHANNEL, { ids: missing });
+        const fetchMessages = (c) => c.getMessages(AUDIO_CHANNEL, { ids: missing });
+        const messages = client ? await fetchMessages(client) : await withTelegram(fetchMessages);
         missing.forEach((id, index) => {
             const value = audioDetails(messages[index]);
             messageCache.set(id, { at: Date.now(), value });
@@ -327,8 +380,18 @@ function isFileReferenceError(error) {
  * order. Stops early when `signal` aborts (the listener went away).
  */
 export async function streamAudioRange(id, start, end, onChunk, signal) {
-    const client = await getClient();
-    let detail = (await getAudioMessages([id])).get(id);
+    let sent = false;
+    const send = async (chunk) => {
+        sent = true;
+        await onChunk(chunk);
+    };
+    await withTelegram((client) => streamWithClient(client, id, start, end, send, signal), {
+        canRetry: () => !sent,
+    });
+}
+
+async function streamWithClient(client, id, start, end, onChunk, signal) {
+    let detail = (await getAudioMessages([id], { client })).get(id);
     if (!detail) throw new Error("Not an audio post");
 
     let offset = Math.floor(start / PART_SIZE) * PART_SIZE;
@@ -362,7 +425,7 @@ export async function streamAudioRange(id, start, end, onChunk, signal) {
                 // File references expire after a while; a fresh copy of the
                 // message carries a new one.
                 refreshed = true;
-                detail = (await getAudioMessages([id], { refresh: true })).get(id);
+                detail = (await getAudioMessages([id], { refresh: true, client })).get(id);
                 if (!detail) throw error;
                 continue;
             }
