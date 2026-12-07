@@ -11,6 +11,7 @@ const PAGES = {
   "/sermons": [`Sermons | ${SITE}`, "Listen to and read sermons from CAC Possibility Assembly Nation."],
   "/connect": [`Get Connected | ${SITE}`, "Plan a visit, contact CAC Possibility Assembly Nation, or follow us online."],
   "/admin": [`Admin | ${SITE}`, "Church administration."],
+  "/admin/scripture": [`Scripture Display | ${SITE}`, "Church administration."],
   "/admin/login": [`Admin Login | ${SITE}`, "Secure church administration login."],
 };
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { LogOut, ShieldAlert } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { BookOpenText, ChevronRight, LogOut, ShieldAlert } from "lucide-react";
 import Header from "../components/Header";
 import EventManager from "../components/admin/EventManager";
 import SermonManager from "../components/admin/SermonManager";
@@ -110,6 +110,20 @@ export default function Dashboard() {
             {error}
           </p>
         )}
+
+        <Link
+          to="/admin/scripture"
+          className="flex items-center gap-4 rounded-2xl border border-[#65007f]/20 bg-[#65007f]/[0.04] p-4 transition hover:bg-[#65007f]/[0.08] sm:p-5"
+        >
+          <BookOpenText size={28} className="shrink-0 text-[#65007f]" aria-hidden="true" />
+          <span className="flex-1 font-nunito">
+            <span className="block font-semibold text-[#330040]">Scripture display</span>
+            <span className="block text-sm text-gray-600">
+              Put Bible passages on the projector during service, suggested from what the preacher says.
+            </span>
+          </span>
+          <ChevronRight size={20} className="shrink-0 text-[#65007f]" aria-hidden="true" />
+        </Link>
 
         {!authDisabled && <PasswordManager />}
         <EventManager events={events} onChanged={loadContent} onError={handleError} />

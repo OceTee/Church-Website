@@ -23,6 +23,7 @@ const SermonDetail = lazy(() => import("../pages/SermonDetail"));
 const Connect = lazy(() => import("../pages/Connect"));
 const Login = lazy(() => import("../pages/Login"));
 const Dashboard = lazy(() => import("../pages/Dashboard"));
+const ScriptureConsole = lazy(() => import("../pages/ScriptureConsole"));
 const NotFound = lazy(() => import("../pages/NotFound"));
 
 // The loading screen shows for 1.5s when the site first opens, and for 0.5s
@@ -94,6 +95,14 @@ export default function AppLayout() {
                   element={
                     <RequireAuth>
                       <Dashboard />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/admin/scripture"
+                  element={
+                    <RequireAuth>
+                      <ScriptureConsole />
                     </RequireAuth>
                   }
                 />
