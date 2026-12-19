@@ -8,6 +8,7 @@ import {
   formatEventTime,
   isPastEvent,
 } from "../../lib/events";
+import { EVENT_LOCATION_OPTIONS, eventLocationLabel } from "../../lib/locations";
 import {
   cardClass,
   sectionTitleClass,
@@ -26,6 +27,8 @@ const EMPTY_FORM = {
   multiDay: false,
   endDate: "",
   time: "",
+  // "" is for the whole church; otherwise "ibadan", "scarborough" or "online".
+  location: "",
   flyer: null,
 };
 
@@ -65,6 +68,7 @@ export default function EventManager({ events, onChanged, onError }) {
           // Only sent for a multi-day event; a single day has no end date.
           ...(form.multiDay && form.endDate ? { endDate: form.endDate } : {}),
           time: form.time,
+          ...(form.location ? { location: form.location } : {}),
         },
       });
 
@@ -177,6 +181,24 @@ export default function EventManager({ events, onChanged, onError }) {
           )}
         </div>
 
+        <div className="md:w-1/2">
+          <label className={labelClass} htmlFor="event-location">
+            Where
+          </label>
+          <select
+            id="event-location"
+            className={inputClass}
+            value={form.location}
+            onChange={(event) => update("location", event.target.value)}
+          >
+            {EVENT_LOCATION_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div>
           <label className={labelClass} htmlFor="event-description">
             Description
@@ -224,6 +246,7 @@ export default function EventManager({ events, onChanged, onError }) {
                 </h4>
                 <p className="font-nunito text-sm text-gray-500">
                   {formatEventRange(event.date, event.endDate)} at {formatEventTime(event.time)}
+                  {eventLocationLabel(event.location) ? ` · ${eventLocationLabel(event.location)}` : " · Everyone"}
                   {statusTag(event) && (
                     <span
                       className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${statusTag(event).className}`}

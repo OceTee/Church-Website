@@ -3,8 +3,8 @@ import { useLocation } from "react-router-dom";
 
 const SITE = "CAC Possibility Assembly Nation";
 const PAGES = {
-  "/": [SITE, "Worship with CAC Possibility Assembly Nation in Ibadan. Watch services, listen to sermons, and find upcoming events."],
-  "/about": [`About | ${SITE}`, "Learn about CAC Possibility Assembly Nation, our faith, and our church community in Ibadan."],
+  "/": [SITE, "Worship with CAC Possibility Assembly Nation in Ibadan and Scarborough. Watch services, listen to sermons, and find upcoming events."],
+  "/about": [`About | ${SITE}`, "Learn about CAC Possibility Assembly Nation, our faith, and our church family in Ibadan and Scarborough."],
   "/events": [`Events | ${SITE}`, "See upcoming services and events at CAC Possibility Assembly Nation."],
   "/stream": [`Watch Live | ${SITE}`, "Watch services and live streams from CAC Possibility Assembly Nation."],
   "/gallery": [`Photo Gallery | ${SITE}`, "Browse church photos from CAC Possibility Assembly Nation, grouped by date."],

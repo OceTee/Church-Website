@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS events (
     endDate TEXT,
     time TEXT NOT NULL,
     flyerUrl TEXT,
+    -- 'ibadan', 'scarborough' or 'online'; NULL means everyone.
+    location TEXT,
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
+import { MapPin } from "lucide-react";
 import { assetUrl, cssUrl } from "../lib/api";
 import { eventStatusLabel, formatEventRange, formatEventTime } from "../lib/events";
+import { eventLocationLabel } from "../lib/locations";
 
 // Descriptions longer than this are clipped behind a "Read more" toggle.
 const READ_MORE_AT = { full: 180, compact: 110 };
@@ -21,6 +23,7 @@ export default function MiniCalendar({
   endDate,
   time: rawTime,
   flyerUrl,
+  location,
   compact = false,
 }) {
   const [aspectRatio, setAspectRatio] = useState(null);
@@ -31,6 +34,8 @@ export default function MiniCalendar({
   const time = formatEventTime(rawTime);
   // "Today", "Day 3 of 11" or "Tomorrow" while the event is live or imminent.
   const statusLabel = eventStatusLabel({ date: rawDate, endDate });
+  // Which of the church's places the event is for; none means everyone.
+  const place = eventLocationLabel(location);
 
   const description = (sub ?? "").trim();
   const limit = compact ? READ_MORE_AT.compact : READ_MORE_AT.full;
@@ -83,14 +88,20 @@ export default function MiniCalendar({
       >
         {/* Top row: live status pill on the left, yellow date badge on the right */}
         <div className="mb-auto flex items-start justify-between gap-3">
-          {statusLabel ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 font-nunito text-xs font-semibold text-white backdrop-blur">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#ffd700]" aria-hidden="true" />
-              {statusLabel}
-            </span>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap gap-1.5">
+            {statusLabel && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 font-nunito text-xs font-semibold text-white backdrop-blur">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#ffd700]" aria-hidden="true" />
+                {statusLabel}
+              </span>
+            )}
+            {place && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-3 py-1.5 font-nunito text-xs font-semibold text-white backdrop-blur">
+                <MapPin size={12} aria-hidden="true" />
+                {place}
+              </span>
+            )}
+          </div>
           <div className={`shrink-0 rounded-lg bg-[#ffd700] text-center ${compact ? "px-2.5 py-1" : "px-3 py-1.5"}`}>
             <p className={`font-nunito font-bold leading-tight text-black ${compact ? "text-[11px]" : "text-xs"}`}>
               {date}

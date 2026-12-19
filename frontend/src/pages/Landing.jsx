@@ -111,6 +111,7 @@ export default function Landing() {
                 date={event.date}
                 endDate={event.endDate}
                 time={event.time}
+                location={event.location}
                 flyerUrl={event.flyerUrl}
               />
             ))}

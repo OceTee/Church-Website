@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Radio, ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { assetUrl, cssUrl } from "../lib/api";
 import { formatEventRange, formatEventTime, upcomingEvents } from "../lib/events";
+import { eventLocationLabel } from "../lib/locations";
 import { site } from "../config/site";
 import churchLogos from "../assets/church-logos.png";
 
@@ -168,6 +169,7 @@ export default function Hero({ events = [] }) {
             <p className="mt-1 font-nunito text-white/85">
               {formatEventRange(current.date, current.endDate)}
               {current.time ? ` • ${formatEventTime(current.time)}` : ""}
+              {eventLocationLabel(current.location) ? ` • ${eventLocationLabel(current.location)}` : ""}
             </p>
             <Link
               to="/events"

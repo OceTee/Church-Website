@@ -89,6 +89,14 @@ async function migrateEventsEndDate() {
     console.log("[db] Added events.endDate for multi-day events.");
 }
 
+/** Adds events.location (which of the church's places an event is for). */
+async function migrateEventsLocation() {
+    const columns = (await client.execute("PRAGMA table_info(events)")).rows.map((row) => row.name);
+    if (columns.includes("location")) return;
+    await client.execute("ALTER TABLE events ADD COLUMN location TEXT");
+    console.log("[db] Added events.location.");
+}
+
 /** Creates the sample sermon once per database. See placeholderSermon.js. */
 async function seedPlaceholderSermon() {
     const claimed = await client.execute({
@@ -127,6 +135,7 @@ export function ensureSchema() {
             await client.batch(statements.map((statement) => ({ sql: statement })), "write");
             await migrateSermonsToText(statements);
             await migrateEventsEndDate();
+            await migrateEventsLocation();
             await seedPlaceholderSermon();
         })().catch((error) => {
             // Let the next caller retry instead of caching a failure forever.

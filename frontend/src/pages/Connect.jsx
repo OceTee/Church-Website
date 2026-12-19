@@ -5,6 +5,7 @@ import ServiceSchedule from "../components/ServiceSchedule";
 import SocialLinks from "../components/SocialLinks";
 import { site } from "../config/site";
 import { apiJson } from "../lib/api";
+import { telHref } from "../lib/locations";
 
 // `website` is a honeypot: hidden from people, filled in by spam bots, and
 // used by the API to drop the message silently.
@@ -45,7 +46,7 @@ export default function Connect() {
       <div className="flex w-full max-w-4xl flex-col gap-10">
         <Header
           main="Get Connected"
-          sub="We would love to hear from you — plan a visit, reach out, or follow us online."
+          sub="We would love to hear from you, in Ibadan, in Scarborough or online. Plan a visit, reach out, or follow us."
         />
 
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -54,18 +55,18 @@ export default function Connect() {
             <h3 className="font-palatino text-xl font-semibold text-[#330040]">
               Visit Us
             </h3>
-            <p className="font-nunito text-sm leading-relaxed text-gray-600">
-              {site.address.street}
-              <br />
-              {site.address.area}
-              <br />
-              {site.address.city}
-              <br />
-              <br />
-              {site.address.street2}
-              <br />
-              {site.address.area2}
-            </p>
+            <div className="flex flex-col gap-3 font-nunito text-sm leading-relaxed text-gray-600">
+              {site.locations.map((location) => (
+                <p key={location.id}>
+                  <span className="block font-semibold text-[#330040]">{location.city}</span>
+                  {location.address.map((line) => (
+                    <span key={line} className="block">
+                      {line}
+                    </span>
+                  ))}
+                </p>
+              ))}
+            </div>
           </div>
 
           <div className="surface-card flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
@@ -86,18 +87,15 @@ export default function Connect() {
             <h3 className="font-palatino text-xl font-semibold text-[#330040]">
               Call Us
             </h3>
-            <a
-              href={`tel:${site.contact.phone.replace(/\s/g, "")}`}
-              className="font-nunito text-sm text-gray-600 hover:text-[#65007f]"
-            >
-              {site.contact.phone}
-            </a>
-            <a
-              href={`tel:${site.contact.phone2.replace(/\s/g, "")}`}
-              className="font-nunito text-sm text-gray-600 hover:text-[#65007f]"
-            >
-              {site.contact.phone2}
-            </a>
+            {site.locations.map((location) => (
+              <a
+                key={location.id}
+                href={telHref(location.phone)}
+                className="font-nunito text-sm text-gray-600 hover:text-[#65007f]"
+              >
+                <span className="font-semibold text-[#330040]">{location.city}:</span> {location.phone}
+              </a>
+            ))}
           </div>
         </div>
 

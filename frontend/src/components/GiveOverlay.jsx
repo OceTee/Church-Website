@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X, Copy, Check } from "lucide-react";
-import { site } from "../config/site";
+import { site, LOCATION_BY_ID } from "../config/site";
+import { setPreferredLocation, telHref, usePreferredLocation } from "../lib/locations";
 
 export default function GiveOverlay({ isOpen, onClose }) {
   const [copied, setCopied] = useState(null);
   const copiedTimer = useRef(null);
+  const locationId = usePreferredLocation();
+  const location = LOCATION_BY_ID.get(locationId);
 
   const handleClose = useCallback(() => {
     clearTimeout(copiedTimer.current);
@@ -27,11 +30,14 @@ export default function GiveOverlay({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  const details = [
-    { label: "Account Number", value: site.giving.accountNumber },
-    { label: "Account Name", value: site.giving.accountName },
-    { label: "Bank", value: site.giving.bank },
-  ];
+  const giving = location.giving;
+  const details = giving
+    ? [
+        { label: "Account Number", value: giving.accountNumber },
+        { label: "Account Name", value: giving.accountName },
+        { label: "Bank", value: giving.bank },
+      ].filter(({ value }) => value)
+    : [];
 
   const handleCopy = async (value, key) => {
     try {
@@ -67,12 +73,49 @@ export default function GiveOverlay({ isOpen, onClose }) {
           <X size={22} />
         </button>
 
-        <div className="mb-8 text-center">
+        <div className="mb-6 text-center">
           <h2 className="font-palatino text-3xl font-bold text-[#330040]">Give</h2>
           <p className="mt-2 text-sm text-gray-500">
             Thank you for supporting the work of the ministry.
           </p>
         </div>
+
+        <div className="mb-5 grid grid-cols-2 gap-1 rounded-full bg-gray-100 p-1" role="group" aria-label="Where are you giving from?">
+          {site.locations.map((place) => (
+            <button
+              key={place.id}
+              type="button"
+              onClick={() => setPreferredLocation(place.id)}
+              aria-pressed={place.id === locationId}
+              className={`min-h-10 rounded-full px-4 text-sm font-semibold transition ${
+                place.id === locationId ? "bg-[#65007f] text-white shadow-sm" : "text-gray-600 hover:text-[#330040]"
+              }`}
+            >
+              {place.city}
+            </button>
+          ))}
+        </div>
+
+        {giving && (
+          <p className="mb-3 text-center text-xs uppercase tracking-wide text-gray-400">{giving.currency} account</p>
+        )}
+
+        {!giving && (
+          <div className="rounded-xl border border-gray-200 bg-gray-50 p-5 text-center text-sm leading-relaxed text-gray-600">
+            <p>Online giving details for {location.city} are coming soon.</p>
+            <p className="mt-2">
+              To give in the meantime, call{" "}
+              <a href={telHref(location.phone)} className="font-semibold text-[#65007f] hover:underline">
+                {location.phone}
+              </a>{" "}
+              or email{" "}
+              <a href={`mailto:${site.contact.email}`} className="break-all font-semibold text-[#65007f] hover:underline">
+                {site.contact.email}
+              </a>
+              .
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-col gap-4">
           {details.map(({ label, value }) => (

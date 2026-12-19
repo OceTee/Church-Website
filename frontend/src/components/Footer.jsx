@@ -67,18 +67,19 @@ export default function Footer() {
 
           <div className="col-span-2 flex flex-col gap-3 md:col-span-2">
             <h2 className="text-lg font-bold text-white">Visit Us</h2>
-            <address className="not-italic leading-relaxed">
-              {site.address.street}
-              <br />
-              {site.address.area}
-              <br />
-              {site.address.city}
-              <br />
-              <br />
-              {site.address.street2}
-              <br />
-              {site.address.area2}
-            </address>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {site.locations.map((location) => (
+                <address key={location.id} className="not-italic leading-relaxed">
+                  <span className="block font-semibold text-white">{location.city}</span>
+                  {location.address.map((line) => (
+                    <span key={line} className="block">
+                      {line}
+                    </span>
+                  ))}
+                </address>
+              ))}
+            </div>
+            <p className="text-sm text-gray-400">{site.oneFamily}</p>
           </div>
         </div>
 

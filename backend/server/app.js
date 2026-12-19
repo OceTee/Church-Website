@@ -196,9 +196,12 @@ const TEXT_LIMITS = {
     name: 120,
     wishes: 2000,
     endDate: 100,
+    location: 40,
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// Where an event happens. No location (or "everyone") means the whole church.
+const EVENT_LOCATIONS = new Set(["ibadan", "scarborough", "online"]);
 const ISO_MONTH = /^\d{4}-\d{2}$/;
 
 function badRequest(res, message) {
@@ -919,6 +922,7 @@ app.post(
                 date: textField(req.body, "date"),
                 endDate: textField(req.body, "endDate"),
                 time: textField(req.body, "time"),
+                location: textField(req.body, "location"),
             };
             const existingUrl = textField(req.body, "flyerUrl");
 
@@ -937,6 +941,9 @@ app.post(
                 (multiDay && fields.endDate < fields.date
                     ? "The end date cannot be before the start date."
                     : null) ||
+                (fields.location && fields.location !== "everyone" && !EVENT_LOCATIONS.has(fields.location)
+                    ? "Unknown event location."
+                    : null) ||
                 (existingUrl && !isSafeMediaUrl(existingUrl) ? "Invalid flyer URL." : null);
             if (problem) {
                 discardUpload(req.file);
@@ -951,9 +958,10 @@ app.post(
 
             const { title, description, date, time } = fields;
             const endDate = multiDay ? fields.endDate : null;
+            const location = EVENT_LOCATIONS.has(fields.location) ? fields.location : null;
             const result = await run(
-                "INSERT INTO events (title, description, date, endDate, time, flyerUrl) VALUES (?, ?, ?, ?, ?, ?)",
-                [title, description, date, endDate, time, flyerUrl]
+                "INSERT INTO events (title, description, date, endDate, time, flyerUrl, location) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [title, description, date, endDate, time, flyerUrl, location]
             );
 
             res.status(201).json({
@@ -964,6 +972,7 @@ app.post(
                 endDate,
                 time,
                 flyerUrl,
+                location,
             });
         } catch (err) {
             serverError(res, err);

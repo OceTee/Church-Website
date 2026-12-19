@@ -58,6 +58,7 @@ export default function Events() {
                 date={event.date}
                 endDate={event.endDate}
                 time={event.time}
+                location={event.location}
                 flyerUrl={event.flyerUrl}
               />
             ))}

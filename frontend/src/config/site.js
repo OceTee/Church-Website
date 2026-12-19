@@ -1,41 +1,66 @@
 // Central place for the church's details, so they can be updated in one spot.
+//
+// The church is one family that meets in two places. Everything shared
+// (name, sermons, socials, the online Bible study) lives once at the top; only
+// the practical details a visitor needs to turn up (address, service times,
+// phone, giving) are listed per location. Neither location is the "main" one:
+// they are shown side by side, nearest first.
 
 export const site = {
   name: "CAC Possibility Assembly Nation",
   shortName: "CAC Possibility",
   tagline: "We are excited to welcome you home as part of our church family!",
-  address: {
-    street: "3 Fatokun Street, Oremeta,",
-    area: "Aba Apanu, Ologuneru Road,",
-    city: "Ibadan.",
-    street2: "116 Coldyhill Lane Scarborough,UK.",
-    area2: "YO12 6SD."
-  },
+  oneFamily: "One family, meeting in Ibadan and Scarborough.",
   youtube: {
     channelId: "UCtVJZfShbwIz2dUNgcvIA0g",
     handle: "@cacpossibilityassembly881",
     url: "https://www.youtube.com/@cacpossibilityassembly881",
   },
-  giving: {
-    accountNumber: "0094737421",
-    accountName: "CAC POSSIBILITY ASSEMBLY",
-    bank: "Access Bank PLC",
-  },
-  serviceTimes: [
-    {
-      day: "Sunday",
-      details: ["First Service • 8:00 AM", "Second Service • 10:00 AM", "UK Service • 2:00 PM"],
-    },
-    {
-      day: "Wednesday",
-      details: ["Mid Week Service • 5:30 PM", "Global Bible Study • 8:00 PM"],
-    },
-  ],
   contact: {
     email: "cacpossibilityassembly@gmail.com",
-    phone: "+44 7549 041124",
-    phone2: "+234 803 835 0175",
   },
+
+  // Service times are 24-hour "HH:MM" in that location's own time zone.
+  locations: [
+    {
+      id: "ibadan",
+      city: "Ibadan",
+      country: "Nigeria",
+      timeZone: "Africa/Lagos",
+      timeZoneLabel: "Nigeria time",
+      address: ["3 Fatokun Street, Oremeta,", "Aba Apanu, Ologuneru Road,", "Ibadan, Oyo State, Nigeria"],
+      phone: "+234 803 835 0175",
+      services: [
+        { day: "Sunday", name: "First Service", time: "08:00" },
+        { day: "Sunday", name: "Second Service", time: "10:00" },
+        { day: "Wednesday", name: "Mid Week Service", time: "17:30" },
+      ],
+      giving: {
+        currency: "Naira",
+        accountNumber: "0094737421",
+        accountName: "CAC POSSIBILITY ASSEMBLY",
+        bank: "Access Bank PLC",
+      },
+    },
+    {
+      id: "scarborough",
+      city: "Scarborough",
+      country: "United Kingdom",
+      timeZone: "Europe/London",
+      timeZoneLabel: "UK time",
+      address: ["116 Coldyhill Lane,", "Scarborough,", "YO12 6SD, United Kingdom"],
+      phone: "+44 7549 041124",
+      services: [{ day: "Sunday", name: "Sunday Service", time: "14:00" }],
+      // No UK account yet: the Give window asks UK givers to get in touch.
+      // Add { currency, accountNumber or sortCode, accountName, bank } here.
+      giving: null,
+    },
+  ],
+
+  // Gatherings everyone joins online, wherever they are. The time is given in
+  // `timeZone` and also shown converted for the other location.
+  online: [{ day: "Wednesday", name: "Global Bible Study", time: "20:00", timeZone: "Africa/Lagos" }],
+
   // Add Instagram/TikTok here once the church has profile URLs (icons
   // "camera" and "music"). They were removed rather than left pointing at the
   // Connect page, which made them look like broken links.
@@ -47,6 +72,4 @@ export const site = {
   ],
 };
 
-export const addressLine = `${site.address.street} ${site.address.area} ${site.address.city}`;
-export const addressLine2 = `${site.address.street2} ${site.address.area2}`;
-
+export const LOCATION_BY_ID = new Map(site.locations.map((location) => [location.id, location]));
