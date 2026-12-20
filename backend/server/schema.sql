@@ -109,5 +109,17 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 
 CREATE INDEX IF NOT EXISTS idx_gallery_createdAt ON gallery (createdAt DESC);
 CREATE INDEX IF NOT EXISTS idx_events_date ON events (date ASC);
+
+-- Chapters of copyrighted Bible versions (the NLT) from API.Bible, kept so a
+-- service costs few requests. Refetched after 30 days, as API.Bible requires.
+CREATE TABLE IF NOT EXISTS bible_chapters (
+    version TEXT NOT NULL,
+    chapterId TEXT NOT NULL,
+    verses TEXT NOT NULL,
+    copyright TEXT,
+    fumsToken TEXT,
+    fetchedAt INTEGER NOT NULL,
+    PRIMARY KEY (version, chapterId)
+);
 CREATE INDEX IF NOT EXISTS idx_sermons_createdAt ON sermons (createdAt DESC);
 CREATE INDEX IF NOT EXISTS idx_birthdays_date ON birthdays (date ASC);

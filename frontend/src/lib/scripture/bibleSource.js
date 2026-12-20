@@ -1,9 +1,11 @@
-// Fetches Bible text live from free sources. Every version listed here is
-// public domain or under an open licence (CC BY-SA) that only asks for a
-// credit line, which the projector shows.
+// Fetches Bible text live. Most versions here are public domain or under an
+// open licence (CC BY-SA) that only asks for a credit line, which the
+// projector shows, and come straight from free sources.
 //
-// NIV, NLT, MSG, NKJV, ESV and AMP are copyrighted and cannot be fetched from
-// any free source: they need permission from their publishers.
+// The NLT is copyrighted: it comes through the church's own server, which
+// gets it from API.Bible's free non-commercial plan (see backend apiBible.js)
+// and only lists it once a key is set up. NIV, MSG, NKJV, ESV and AMP have no
+// such free source and need permission from their publishers.
 //
 // Each version lists its sources in order. getbible.net and
 // bible.helloao.org serve one chapter as a small JSON file (the browser keeps
@@ -21,6 +23,9 @@ export const TRANSLATIONS = [
     sources: [["helloao", "BSB"]] },
   { id: "fbv", short: "FBV", label: "Free Bible Version (simple modern English)", group: "English",
     sources: [["helloao", "eng_fbv"]], credit: "Free Bible Version © 2018 Dr. A. Nyland, CC BY-SA 4.0" },
+  { id: "nlt", short: "NLT", label: "New Living Translation", group: "English", server: true,
+    sources: [["church", "nlt"]],
+    credit: "Holy Bible, New Living Translation © 1996, 2004, 2015 Tyndale House Foundation. Used by permission. All rights reserved. Via API.Bible" },
   { id: "web", short: "WEB", label: "World English Bible", group: "English",
     sources: [["getbible", "web"], ["helloao", "ENGWEBP"], ["bibleapi", "web"]] },
   { id: "lsv", short: "LSV", label: "Literal Standard Version", group: "English",
@@ -61,6 +66,8 @@ const USFM_BOOKS = (
 
 const TIMEOUT_MS = 8000;
 const chapters = new Map();
+// For text from the church's server: { copyright, fumsToken } per chapter.
+const chapterMeta = new Map();
 
 /** KJV marks words added by the translators with [brackets]; they are shown plain. */
 export function cleanVerseText(text) {
@@ -98,6 +105,13 @@ const FETCHERS = {
       .filter((item) => item.type === "verse")
       .map((item) => ({ verse: item.number, text: helloaoVerseText(item.content) }))
       .filter((verse) => verse.text);
+  },
+  // Copyrighted versions, through the church's own server (needs the admin sign-in).
+  async church(code, bookNr, chapter) {
+    const { apiJson } = await import("../api.js");
+    const data = await apiJson(`/bible/${code}/${bookNr}/${chapter}`);
+    chapterMeta.set(`${code}/${bookNr}/${chapter}`, { copyright: data.copyright || "", fumsToken: data.fumsToken || "" });
+    return (data.verses || []).map((verse) => ({ verse: verse.verse, text: cleanVerseText(verse.text) }));
   },
   async bibleapi(code, bookNr, chapter) {
     const book = BOOK_BY_NR.get(bookNr);
@@ -155,6 +169,9 @@ export async function getPassage(translation, ref) {
   const bookName = version.bookNames?.[ref.bookNr - 1];
   const english = BOOK_BY_NR.get(ref.bookNr)?.name;
   const label = bookName && english ? formatRef(ref).replace(english, bookName) : formatRef(ref);
+  // API.Bible's terms: every showing of their text is reported.
+  const meta = version.server ? chapterMeta.get(`${version.id}/${ref.bookNr}/${ref.chapter}`) : null;
+  if (meta?.fumsToken) import("./fums.js").then(({ reportFumsView }) => reportFumsView(meta.fumsToken)).catch(() => {});
   return {
     ref,
     label,

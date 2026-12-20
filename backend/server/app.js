@@ -34,6 +34,7 @@ import {
     handleUploadError,
 } from "./uploads.js";
 import { rateLimit } from "./rateLimit.js";
+import { ApiBibleError, apiBibleStatus, getApiBibleChapter, isApiBibleVersion } from "./apiBible.js";
 import {
     listGalleryPhotos,
     listAudioMessages,
@@ -897,6 +898,31 @@ app.delete("/api/gallery/:id", requireAuth, async (req, res) => {
         res.json({ message: "Deleted successfully" });
     } catch (err) {
         serverError(res, err);
+    }
+});
+
+// --- BIBLE TEXT FOR THE SCRIPTURE DISPLAY ---
+// Which copyrighted versions this server can provide ({ nlt: true }).
+app.get("/api/bible/status", (req, res) => {
+    res.json({ versions: apiBibleStatus() });
+});
+
+// One chapter of a copyrighted version, for the media team only (it uses up
+// the church's monthly API.Bible allowance). :book is 1-66.
+app.get("/api/bible/:version/:book/:chapter", requireAuth, async (req, res) => {
+    const version = req.params.version;
+    const book = Number(req.params.book);
+    const chapter = Number(req.params.chapter);
+    if (!isApiBibleVersion(version) || !Number.isInteger(book) || !Number.isInteger(chapter)) {
+        return res.status(404).json({ error: "Unknown chapter." });
+    }
+    try {
+        res.set("Cache-Control", "private, max-age=86400");
+        res.json(await getApiBibleChapter(version, book, chapter));
+    } catch (err) {
+        if (err instanceof ApiBibleError) return res.status(err.status).json({ error: err.message });
+        console.error("[bible]", err.message);
+        res.status(502).json({ error: "Could not get the text from API.Bible just now." });
     }
 });
 

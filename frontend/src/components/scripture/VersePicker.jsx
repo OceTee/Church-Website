@@ -5,6 +5,7 @@ import { BOOK_BY_NR, formatRef, parseScripture } from "../../lib/scripture/refer
 import { showRef } from "../../lib/scripture/actions";
 import { engine } from "../../lib/scripture/engine";
 import { TRANSLATIONS } from "../../lib/scripture/bibleSource";
+import { useServerVersions } from "../../lib/scripture/serverVersions";
 import { inputClass, labelClass } from "../admin/fieldStyles";
 
 const GROUPS = [...new Set(TRANSLATIONS.map((item) => item.group))];
@@ -21,9 +22,12 @@ function range(from, to) {
  * parent remounts it (with a new key) to load a new starting passage.
  */
 function VersionOptions({ exclude = [] }) {
+  // Copyrighted versions (NLT) only once the church's server can provide them.
+  const serverVersions = useServerVersions();
+  const listed = (item) => !exclude.includes(item.id) && (!item.server || serverVersions.has(item.id));
   return GROUPS.map((group) => (
     <optgroup key={group} label={group}>
-      {TRANSLATIONS.filter((item) => item.group === group && !exclude.includes(item.id)).map((item) => (
+      {TRANSLATIONS.filter((item) => item.group === group && listed(item)).map((item) => (
         <option key={item.id} value={item.id}>
           {item.short} · {item.label}
         </option>

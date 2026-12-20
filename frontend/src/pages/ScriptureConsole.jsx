@@ -10,6 +10,7 @@ import { cardClass, inputClass, labelClass, sectionTitleClass } from "../compone
 import { engine, SPEECH_LANGUAGES } from "../lib/scripture/engine";
 import { presenter } from "../lib/scripture/presenter";
 import { clearScreen, openDisplayWindow, showRef } from "../lib/scripture/actions";
+import { loadServerVersions, useServerVersions } from "../lib/scripture/serverVersions";
 
 const STATUS = {
   off: { text: "Not listening", dot: "bg-gray-300" },
@@ -65,8 +66,10 @@ export default function ScriptureConsole() {
   const [pickerStart, setPickerStart] = useState({ ref: null, version: 0 });
   const [practiceText, setPracticeText] = useState("");
   const [popupBlocked, setPopupBlocked] = useState(false);
+  const serverVersions = useServerVersions();
 
   useEffect(() => {
+    loadServerVersions();
     presenter.attach();
     window.addEventListener("keydown", handleKey);
     return () => {
@@ -250,6 +253,20 @@ export default function ScriptureConsole() {
                 translation={settings.translation}
                 alsoShow={settings.alsoShow}
               />
+              {serverVersions.has("nlt") && (
+                <p className="mt-4 font-nunito text-xs leading-relaxed text-gray-500">
+                  NLT: Holy Bible, New Living Translation © 1996, 2004, 2015 Tyndale House Foundation. Used by
+                  permission of{" "}
+                  <a href="https://www.tyndale.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#65007f]">
+                    Tyndale House Publishers
+                  </a>
+                  . All rights reserved. Text provided by{" "}
+                  <a href="https://api.bible" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#65007f]">
+                    API.Bible
+                  </a>
+                  .
+                </p>
+              )}
             </section>
           </div>
         </div>
