@@ -114,6 +114,12 @@ export default function ScriptureConsole() {
           </p>
         )}
 
+        {state.supported && state.browserProblem && (
+          <p className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 font-nunito text-sm font-semibold text-red-800">
+            {state.browserProblem} You can still pick and show passages yourself below.
+          </p>
+        )}
+
         {/* Listening and projector status */}
         <section className={`${cardClass} grid gap-6 lg:grid-cols-2`}>
           <div className="flex flex-col gap-3">
@@ -177,6 +183,7 @@ export default function ScriptureConsole() {
                     {state.heardInterim && <p className="text-gray-500">{state.heardInterim}…</p>}
                   </>
                 )}
+                {state.recogniserNote && <p className="mt-2 text-xs text-gray-500">{state.recogniserNote}</p>}
               </div>
             )}
             <p className="font-nunito text-xs text-gray-500">

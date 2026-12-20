@@ -9,7 +9,7 @@
 
 import { parseScripture, validRef, formatRef, refKey } from "./reference.js";
 import { getPassage, prefetchChapter, TRANSLATION_BY_ID } from "./bibleSource.js";
-import { SpeechListener, speechSupported } from "./speech.js";
+import { SpeechListener, speechBrowserProblem, speechSupported } from "./speech.js";
 
 const SETTINGS_KEY = "cac-scripture-settings";
 // translation: the main version; alsoShow: up to two more shown beside it.
@@ -86,6 +86,8 @@ class ScriptureEngine {
   constructor() {
     this.state = {
       supported: speechSupported(),
+      browserProblem: speechBrowserProblem(),
+      recogniserNote: "", // the last error the recogniser reported, for "Show what it hears"
       status: "off", // off | listening | reconnecting | error
       message: "",
       hearing: false,
@@ -151,6 +153,10 @@ class ScriptureEngine {
         lang: this.state.settings.lang,
         onText: (text, isFinal) => this.hear(text, isFinal),
         onStatus: ({ state, message = "" }) => this.set({ status: state, message }),
+        onError: (error) => {
+          const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          this.set({ recogniserNote: `The recogniser reported "${error}" at ${time}.` });
+        },
       });
     }
     this.set({ status: "listening", message: "", quiet: false });
