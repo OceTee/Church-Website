@@ -43,3 +43,6 @@ frontend/playwright-report/
 *.sln
 *.sw?
 .env*
+
+# Speech model for the scripture display, downloaded by frontend/scripts/fetch-speech-model.mjs
+frontend/public/models/

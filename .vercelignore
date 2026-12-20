@@ -12,3 +12,6 @@ backend/public/uploads
 backend/backups
 frontend/test-results
 frontend/playwright-report
+
+# Downloaded during the build instead (frontend/scripts/fetch-speech-model.mjs)
+frontend/public/models

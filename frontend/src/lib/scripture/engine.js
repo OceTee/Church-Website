@@ -10,10 +10,38 @@
 import { parseScripture, validRef, formatRef, refKey } from "./reference.js";
 import { getPassage, prefetchChapter, TRANSLATION_BY_ID } from "./bibleSource.js";
 import { SpeechListener, speechBrowserProblem, speechSupported } from "./speech.js";
+import { BuiltinListener, builtinSupported } from "./builtinSpeech.js";
 
 const SETTINGS_KEY = "cac-scripture-settings";
 // translation: the main version; alsoShow: up to two more shown beside it.
-const DEFAULT_SETTINGS = { translation: "kjv", alsoShow: [], lang: "en-NG", quoteMode: true, showHeard: false };
+// recogniser: "auto" picks the browser's own (Google's, in Chrome and Edge)
+// where it works and the built-in one (Vosk, any browser) everywhere else.
+const DEFAULT_SETTINGS = {
+  translation: "kjv",
+  alsoShow: [],
+  lang: "en-NG",
+  quoteMode: true,
+  showHeard: false,
+  recogniser: "auto",
+  // The built-in recogniser can also listen to every word, for verses read
+  // aloud without a reference. It roughly triples the work, so it is off
+  // unless the PC is fast enough.
+  builtinWords: false,
+};
+
+export const RECOGNISERS = [
+  { id: "auto", label: "Automatic (recommended)" },
+  { id: "builtin", label: "Built-in: any browser, runs on this computer, English" },
+  { id: "browser", label: "Google's: Chrome and Edge only, needs internet" },
+];
+
+/** "browser" or "builtin": which recogniser a setting means in this browser. */
+export function effectiveRecogniser(setting) {
+  const browserWorks = speechSupported() && !speechBrowserProblem();
+  if (setting === "builtin") return builtinSupported() ? "builtin" : "browser";
+  if (setting === "browser") return speechSupported() ? "browser" : "builtin";
+  return browserWorks || !builtinSupported() ? "browser" : "builtin";
+}
 const MAX_EXTRA_VERSIONS = 2;
 
 /** The versions to put on screen, main one first, without repeats. */
@@ -85,7 +113,7 @@ function snippet(text) {
 class ScriptureEngine {
   constructor() {
     this.state = {
-      supported: speechSupported(),
+      supported: speechSupported() || builtinSupported(),
       browserProblem: speechBrowserProblem(),
       recogniserNote: "", // the last error the recogniser reported, for "Show what it hears"
       status: "off", // off | listening | reconnecting | error
@@ -101,7 +129,8 @@ class ScriptureEngine {
       phrasesHeard: 0,
       quiet: false, // listening, but nothing heard for a while
     };
-    this.interimRefs = new Map(); // key → first time seen in the unfinished phrase
+    this.interimRefs = new Map(); // stream → (key → first time seen in the unfinished phrase)
+    this.listenerKind = null;
     this.lastHeardAt = 0;
     this.startedAt = 0;
     this.listeners = new Set();
@@ -148,16 +177,30 @@ class ScriptureEngine {
       });
       return;
     }
+    const kind = effectiveRecogniser(this.state.settings.recogniser);
+    if (this.listener && this.listenerKind !== kind) {
+      this.listener.stop();
+      this.listener = null;
+    }
     if (!this.listener) {
-      this.listener = new SpeechListener({
-        lang: this.state.settings.lang,
-        onText: (text, isFinal) => this.hear(text, isFinal),
-        onStatus: ({ state, message = "" }) => this.set({ status: state, message }),
+      const callbacks = {
+        onText: (text, isFinal, options) => this.hear(text, isFinal, options),
+        onStatus: ({ state, message = "" }) => {
+          // The "nothing heard" clock starts once actually listening (the
+          // built-in recogniser may take a while to load first).
+          if (state === "listening" && this.state.status !== "listening") this.startedAt = Date.now();
+          this.set({ status: state, message });
+        },
         onError: (error) => {
           const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
           this.set({ recogniserNote: `The recogniser reported "${error}" at ${time}.` });
         },
-      });
+      };
+      this.listener =
+        kind === "builtin"
+          ? new BuiltinListener({ ...callbacks, quotes: this.state.settings.quoteMode && this.state.settings.builtinWords })
+          : new SpeechListener({ ...callbacks, lang: this.state.settings.lang });
+      this.listenerKind = kind;
     }
     this.set({ status: "listening", message: "", quiet: false });
     this.startedAt = Date.now();
@@ -194,6 +237,16 @@ class ScriptureEngine {
     }
     if (patch.quoteMode === true && this.state.status !== "off") this.ensureWorker();
     if (patch.quoteMode === false) this.stopWorker();
+    if (patch.quoteMode !== undefined || patch.builtinWords !== undefined) {
+      this.listener?.setQuotes?.(settings.quoteMode && settings.builtinWords);
+    }
+    // A different recogniser: restart listening with it.
+    if (patch.recogniser && this.listener && this.listenerKind !== effectiveRecogniser(settings.recogniser)) {
+      const wasListening = this.state.status !== "off" && this.state.status !== "error";
+      this.listener.stop();
+      this.listener = null;
+      if (wasListening) this.start();
+    }
     if (patch.showHeard === false) this.set({ heardLines: [], heardInterim: "" });
   }
 
@@ -203,14 +256,21 @@ class ScriptureEngine {
     this.hear(text, true);
   }
 
-  /** Text from the recogniser (interim while the phrase is still being spoken). */
-  hear(text, isFinal) {
+  /**
+   * Text from the recogniser (interim while the phrase is still being
+   * spoken). The built-in recogniser sends two streams: "references" (Bible
+   * words only, used for references) and "words" (everything); the browser's
+   * recogniser sends one.
+   */
+  hear(text, isFinal, { stream = "all" } = {}) {
     this.markHearing();
-    this.noteHeard(text, isFinal);
+    this.noteHeard(stream === "references" ? `(references) ${text}` : text, isFinal);
     const items = parseScripture(text);
     const { translation } = this.state.settings;
     const now = Date.now();
     const seenInterim = new Set();
+    if (!this.interimRefs.has(stream)) this.interimRefs.set(stream, new Map());
+    const interimRefs = this.interimRefs.get(stream);
 
     for (const item of items) {
       if (item.kind === "chapter") {
@@ -222,13 +282,13 @@ class ScriptureEngine {
           // Still being spoken: wait until it has stopped changing.
           const key = refKey(item);
           seenInterim.add(key);
-          const since = this.interimRefs.get(key);
+          const since = interimRefs.get(key);
           if (since === undefined) {
-            this.interimRefs.set(key, now);
+            interimRefs.set(key, now);
             continue;
           }
           if (since === null || now - since < INTERIM_STABLE_MS) continue;
-          this.interimRefs.set(key, null); // suggested; not again for this phrase
+          interimRefs.set(key, null); // suggested; not again for this phrase
         }
         this.context = { bookNr: item.bookNr, chapter: item.chapter, at: Date.now() };
         this.suggest(item, "reference", {
@@ -248,10 +308,13 @@ class ScriptureEngine {
     }
 
     if (isFinal) {
-      this.interimRefs.clear();
+      interimRefs.clear();
     } else {
-      for (const key of this.interimRefs.keys()) if (!seenInterim.has(key)) this.interimRefs.delete(key);
+      for (const key of interimRefs.keys()) if (!seenInterim.has(key)) interimRefs.delete(key);
     }
+
+    // The Bible-words-only stream says nothing about verses read aloud.
+    if (stream === "references") return;
 
     if (isFinal) {
       for (const word of String(text).trim().split(/\s+/).filter(Boolean)) {

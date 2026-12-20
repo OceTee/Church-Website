@@ -5,7 +5,9 @@
   "type": "module",
   "description": "CAC Possibility Assembly Nation public website: React 19 + Vite SPA.",
   "scripts": {
+    "predev": "node scripts/fetch-speech-model.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/fetch-speech-model.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
@@ -17,7 +19,8 @@
     "lucide-react": "^1.27.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^7.11.0"
+    "react-router-dom": "^7.11.0",
+    "vosk-browser": "^0.0.8"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

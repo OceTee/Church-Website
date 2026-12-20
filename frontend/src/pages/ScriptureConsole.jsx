@@ -7,7 +7,7 @@ import SuggestionList from "../components/scripture/SuggestionList";
 import OnScreenPanel from "../components/scripture/OnScreenPanel";
 import VersePicker from "../components/scripture/VersePicker";
 import { cardClass, inputClass, labelClass, sectionTitleClass } from "../components/admin/fieldStyles";
-import { engine, SPEECH_LANGUAGES } from "../lib/scripture/engine";
+import { effectiveRecogniser, engine, RECOGNISERS, SPEECH_LANGUAGES } from "../lib/scripture/engine";
 import { presenter } from "../lib/scripture/presenter";
 import { clearScreen, openDisplayWindow, showRef } from "../lib/scripture/actions";
 import { loadServerVersions, useServerVersions } from "../lib/scripture/serverVersions";
@@ -15,6 +15,7 @@ import { TRANSLATIONS } from "../lib/scripture/bibleSource";
 
 const STATUS = {
   off: { text: "Not listening", dot: "bg-gray-300" },
+  loading: { text: "Getting ready", dot: "bg-amber-400" },
   listening: { text: "Listening", dot: "bg-emerald-500" },
   reconnecting: { text: "Reconnecting", dot: "bg-amber-400" },
   error: { text: "Stopped", dot: "bg-red-500" },
@@ -88,6 +89,7 @@ export default function ScriptureConsole() {
   }, []);
 
   const listening = state.status !== "off" && state.status !== "error";
+  const recogniser = effectiveRecogniser(state.settings.recogniser);
   const status = STATUS[state.status] || STATUS.off;
   const { settings } = state;
 
@@ -120,14 +122,15 @@ export default function ScriptureConsole() {
 
         {!state.supported && (
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 font-nunito text-sm text-amber-800">
-            This browser can&apos;t do speech recognition. Open this page in Google Chrome or Microsoft Edge to listen.
+            This browser can&apos;t do speech recognition. Use an up-to-date Chrome, Edge, Firefox or Brave to listen.
             You can still pick and show passages yourself below.
           </p>
         )}
 
-        {state.supported && state.browserProblem && (
+        {/* Forced onto Google's recogniser in a browser that can't use it. */}
+        {state.supported && state.browserProblem && recogniser === "browser" && (
           <p className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 font-nunito text-sm font-semibold text-red-800">
-            {state.browserProblem} You can still pick and show passages yourself below.
+            {state.browserProblem} Or choose the built-in recogniser in the settings below.
           </p>
         )}
 
@@ -159,6 +162,12 @@ export default function ScriptureConsole() {
                 {state.hearing && listening && <span className="font-normal text-gray-500">· hearing speech</span>}
               </span>
             </div>
+            <p className="font-nunito text-xs text-gray-500">
+              Recogniser:{" "}
+              <span className="font-semibold text-gray-700">
+                {recogniser === "builtin" ? "built-in (runs on this computer)" : "Google's (in this browser)"}
+              </span>
+            </p>
             {state.message && <p className="font-nunito text-sm text-amber-800">{state.message}</p>}
             {listening && state.quiet && (
               <p className="rounded-lg bg-amber-50 px-3 py-2 font-nunito text-sm text-amber-800">
@@ -302,11 +311,28 @@ export default function ScriptureConsole() {
           </summary>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="scripture-lang" className={labelClass}>Speech language</label>
+              <label htmlFor="scripture-recogniser" className={labelClass}>Speech recogniser</label>
+              <select
+                id="scripture-recogniser"
+                className={inputClass}
+                value={settings.recogniser}
+                onChange={(event) => engine.updateSettings({ recogniser: event.target.value })}
+              >
+                {RECOGNISERS.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
+              <p className="mt-1 font-nunito text-xs text-gray-500">
+                Automatic uses Google&apos;s in Chrome and Edge, and the built-in one in Brave, Chromium and Firefox.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="scripture-lang" className={labelClass}>Speech language (Google&apos;s only)</label>
               <select
                 id="scripture-lang"
                 className={inputClass}
                 value={settings.lang}
+                disabled={recogniser === "builtin"}
                 onChange={(event) => engine.updateSettings({ lang: event.target.value })}
               >
                 {SPEECH_LANGUAGES.map((item) => (
@@ -322,9 +348,23 @@ export default function ScriptureConsole() {
                 onChange={(event) => engine.updateSettings({ quoteMode: event.target.checked })}
               />
               <span>
-                Also recognise verses read aloud without a reference. This downloads the KJV and a modern version
+                Also recognise verses read aloud without a reference (with Google&apos;s recogniser, or with the
+                built-in one when the box below is ticked). This downloads the KJV and a modern version
                 (BSB) once, a few megabytes, and runs in the background, so it works whichever version is on screen.
                 Turn it off if the PC struggles.
+              </span>
+            </label>
+            <label className="flex items-start gap-3 font-nunito text-sm text-gray-700 sm:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 accent-[#65007f]"
+                checked={settings.builtinWords}
+                onChange={(event) => engine.updateSettings({ builtinWords: event.target.checked })}
+              />
+              <span>
+                Built-in recogniser: also listen to every word, for verses read aloud. This needs a fast computer
+                (it about triples the work) and switches itself off if the PC can&apos;t keep up. Spoken references
+                work without it.
               </span>
             </label>
           </div>
