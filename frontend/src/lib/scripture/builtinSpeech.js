@@ -22,9 +22,6 @@ const MODEL_TIMEOUT_MS = 5 * 60 * 1000;
 const RECOGNISER_RATE = 16000;
 // The most audio a recogniser may have waiting before new audio is skipped.
 const MAX_BACKLOG_SECONDS = 1.5;
-// Louder than this is clipping: the mixer is sending too hot a signal.
-const CLIP_LEVEL = 0.98;
-const CLIP_SHARE = 0.02;
 
 const NUMBER_WORDS = [
   "zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
@@ -252,9 +249,6 @@ export class BuiltinListener {
     add("references", referenceGrammar());
     if (this.quotes) add("words", null);
 
-    let clipped = 0;
-    let samples = 0;
-    let clipWarned = false;
     let slowWarned = false;
     processor.onaudioprocess = (event) => {
       const input = event.inputBuffer.getChannelData(0);
@@ -295,26 +289,8 @@ export class BuiltinListener {
         }
       }
 
-      // Watch for a signal so loud it is distorted, which ruins recognition.
-      for (let i = 0; i < input.length; i += 8) {
-        samples += 1;
-        if (Math.abs(input[i]) >= CLIP_LEVEL) clipped += 1;
-      }
-      if (samples > 20000) {
-        const share = clipped / samples;
-        if (share > CLIP_SHARE && !clipWarned) {
-          clipWarned = true;
-          this.onStatus({
-            state: "listening",
-            message: "The sound from the mixer is too loud and is distorting, which makes speech hard to recognise. Turn down the mixer's output to this computer.",
-          });
-        } else if (share <= CLIP_SHARE && clipWarned) {
-          clipWarned = false;
-          this.onStatus({ state: "listening", message: "" });
-        }
-        clipped = 0;
-        samples = 0;
-      }
+      // Distortion (too loud an input) is warned about by the level meter,
+      // which runs with either recogniser.
     };
     source.connect(processor);
     // Some browsers only run the processor while it is connected to the output;
