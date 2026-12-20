@@ -1,4 +1,4 @@
-// Copyrighted Bible versions (the NLT) for the scripture display, through
+// Copyrighted Bible versions (NLT, NIV, MSG) for the scripture display, through
 // API.Bible (https://api.bible). Their free Starter plan allows non-commercial
 // use such as a church website: up to 3 copyrighted Bibles and 5,000 requests
 // a month, with the key kept on the server (never in the browser).
@@ -19,9 +19,13 @@ const REFRESH_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_AGE_MS = REFRESH_MS - 24 * 60 * 60 * 1000;
 
 // The versions this server can provide, by the id the website uses.
+// The Starter plan allows three copyrighted Bibles per key: these three.
 const VERSIONS = {
     nlt: { abbreviation: "NLT", idVariable: "API_BIBLE_NLT_ID" },
+    niv: { abbreviation: "NIV", idVariable: "API_BIBLE_NIV_ID" },
+    msg: { abbreviation: "MSG", idVariable: "API_BIBLE_MSG_ID" },
 };
+const LIST_TTL_MS = 6 * 60 * 60 * 1000;
 
 // USFM book codes, 1 = Genesis … 66 = Revelation (API.Bible chapter ids are "JHN.3").
 export const USFM_BOOKS = (
@@ -41,10 +45,15 @@ function apiKey() {
     return (process.env.API_BIBLE_KEY || "").trim();
 }
 
-/** Which versions are set up: { nlt: true } once API_BIBLE_KEY is set. */
-export function apiBibleStatus() {
-    const configured = Boolean(apiKey());
-    return Object.fromEntries(Object.keys(VERSIONS).map((id) => [id, configured]));
+/**
+ * Which versions can be shown: { nlt: true, niv: true, msg: false }. A
+ * version counts once the key is set and API.Bible lists it for that key.
+ */
+export async function apiBibleStatus() {
+    const ids = Object.keys(VERSIONS);
+    if (!apiKey()) return Object.fromEntries(ids.map((id) => [id, false]));
+    const found = await Promise.all(ids.map((id) => bibleId(id).then(() => true, () => false)));
+    return Object.fromEntries(ids.map((id, i) => [id, found[i]]));
 }
 
 export function isApiBibleVersion(id) {
@@ -66,25 +75,33 @@ async function apiGet(path) {
     return response.json();
 }
 
-const bibleIds = new Map();
+// The English Bibles this key can use, fetched in one request and kept a while.
+let bibleList = null; // { at, request }
 
-/** The API.Bible id of a version: from its environment variable, or looked up once. */
+function englishBibles() {
+    if (!bibleList || Date.now() - bibleList.at > LIST_TTL_MS) {
+        const request = apiGet("/bibles?language=eng").then(({ data = [] }) => data);
+        bibleList = { at: Date.now(), request };
+        request.catch(() => {
+            if (bibleList?.request === request) bibleList = null; // retry next time
+        });
+    }
+    return bibleList.request;
+}
+
+/** The API.Bible id of a version: from its environment variable, or looked up. */
 async function bibleId(versionId) {
     const version = VERSIONS[versionId];
     const fixed = (process.env[version.idVariable] || "").trim();
     if (fixed) return fixed;
-    if (bibleIds.has(versionId)) return bibleIds.get(versionId);
-
-    const params = new URLSearchParams({ language: "eng", abbreviation: version.abbreviation });
-    const { data = [] } = await apiGet(`/bibles?${params}`);
     const wanted = version.abbreviation.toLowerCase();
-    const match =
-        data.find((bible) => String(bible.abbreviationLocal || "").toLowerCase() === wanted) ||
-        data.find((bible) => String(bible.abbreviation || "").toLowerCase().endsWith(wanted));
+    // Matched on the short name people know ("NIV"), not variants such as "NLTUK".
+    const match = (await englishBibles()).find(
+        (bible) => String(bible.abbreviationLocal || "").toLowerCase() === wanted
+    );
     if (!match) {
         throw new ApiBibleError(`The ${version.abbreviation} is not enabled for this API.Bible key.`, 503);
     }
-    bibleIds.set(versionId, match.id);
     return match.id;
 }
 
@@ -97,13 +114,17 @@ const tidy = (text) =>
         .trim();
 
 /**
- * Splits API.Bible chapter content into [{ verse, text }]. The JSON form is
- * a tree of paragraphs whose text pieces carry the verse they belong to
- * (attrs.verseId "JHN.3.16"); verse-number markers are left out. The plain
- * text form ("[16] For God so loved…") is handled as a fallback.
+ * Splits API.Bible chapter content into [{ verse, text }], or
+ * { verse, through, text } where a version joins verses into one (The Message
+ * prints Psalm 23:1-3 as one block: verse 1 through 3). The JSON form is a
+ * tree of paragraphs whose text pieces carry the verse they belong to
+ * (attrs.verseId "JHN.3.16", or "PSA.23.1-PSA.23.3" for a joined block);
+ * verse-number markers are left out. The plain text form ("[16] For God so
+ * loved…") is handled as a fallback.
  */
 export function versesFromContent(content) {
     const byVerse = new Map();
+    const through = new Map();
 
     const walk = (node) => {
         if (Array.isArray(node)) {
@@ -115,8 +136,13 @@ export function versesFromContent(content) {
         if (node.name === "verse" || node.attrs?.style === "v") return;
         const verseId = node.attrs?.verseId;
         if (node.type === "text" && typeof node.text === "string" && verseId) {
-            const number = Number(String(verseId).split(".").pop());
-            if (Number.isInteger(number)) byVerse.set(number, `${byVerse.get(number) || ""} ${node.text}`);
+            const [first, last = first] = String(verseId).split("-");
+            const number = Number(first.split(".").pop());
+            const end = Number(last.split(".").pop());
+            if (Number.isInteger(number)) {
+                byVerse.set(number, `${byVerse.get(number) || ""} ${node.text}`);
+                if (Number.isInteger(end) && end > number) through.set(number, end);
+            }
         }
         if (node.items) walk(node.items);
     };
@@ -132,7 +158,7 @@ export function versesFromContent(content) {
 
     return [...byVerse.entries()]
         .sort((a, b) => a[0] - b[0])
-        .map(([verse, text]) => ({ verse, text: tidy(text) }))
+        .map(([verse, text]) => (through.has(verse) ? { verse, through: through.get(verse), text: tidy(text) } : { verse, text: tidy(text) }))
         .filter((verse) => verse.text);
 }
 
@@ -161,7 +187,7 @@ async function fetchChapter(versionId, chapterId) {
  */
 export async function getApiBibleChapter(versionId, bookNr, chapter) {
     if (!isApiBibleVersion(versionId)) throw new ApiBibleError("Unknown version.", 404);
-    if (!apiKey()) throw new ApiBibleError("The NLT is not set up on this server yet.", 503);
+    if (!apiKey()) throw new ApiBibleError(`The ${VERSIONS[versionId].abbreviation} is not set up on this server yet.`, 503);
     const book = USFM_BOOKS[bookNr - 1];
     if (!book || !Number.isInteger(chapter) || chapter < 1 || chapter > 150) {
         throw new ApiBibleError("Unknown chapter.", 404);

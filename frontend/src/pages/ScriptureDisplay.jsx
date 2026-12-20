@@ -39,7 +39,9 @@ function toggleFullscreen() {
 function Verses({ verses }) {
   return verses.map((verse) => (
     <span key={verse.verse}>
-      <sup className="mr-[0.15em] align-[0.6em] text-[0.45em] text-[#ffd700]/80">{verse.verse}</sup>
+      <sup className="mr-[0.15em] align-[0.6em] text-[0.45em] text-[#ffd700]/80">
+        {verse.through ? `${verse.verse}–${verse.through}` : verse.verse}
+      </sup>
       {verse.text}{" "}
     </span>
   ));

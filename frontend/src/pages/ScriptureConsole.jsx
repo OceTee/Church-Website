@@ -11,6 +11,7 @@ import { engine, SPEECH_LANGUAGES } from "../lib/scripture/engine";
 import { presenter } from "../lib/scripture/presenter";
 import { clearScreen, openDisplayWindow, showRef } from "../lib/scripture/actions";
 import { loadServerVersions, useServerVersions } from "../lib/scripture/serverVersions";
+import { TRANSLATIONS } from "../lib/scripture/bibleSource";
 
 const STATUS = {
   off: { text: "Not listening", dot: "bg-gray-300" },
@@ -24,6 +25,13 @@ const QUOTE_STATUS = {
   loading: "Getting ready (downloading the Bible)…",
   ready: "On",
   error: "Unavailable",
+};
+
+// The publishers of the copyrighted versions, linked from their credit lines.
+const COPYRIGHT_LINKS = {
+  nlt: "https://www.tyndale.com",
+  niv: "https://www.biblica.com",
+  msg: "https://www.navpress.com",
 };
 
 /** Keys only act when the operator is not typing in a field or pressing a button. */
@@ -253,19 +261,24 @@ export default function ScriptureConsole() {
                 translation={settings.translation}
                 alsoShow={settings.alsoShow}
               />
-              {serverVersions.has("nlt") && (
-                <p className="mt-4 font-nunito text-xs leading-relaxed text-gray-500">
-                  NLT: Holy Bible, New Living Translation © 1996, 2004, 2015 Tyndale House Foundation. Used by
-                  permission of{" "}
-                  <a href="https://www.tyndale.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#65007f]">
-                    Tyndale House Publishers
-                  </a>
-                  . All rights reserved. Text provided by{" "}
-                  <a href="https://api.bible" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#65007f]">
-                    API.Bible
-                  </a>
-                  .
-                </p>
+              {serverVersions.size > 0 && (
+                <div className="mt-4 flex flex-col gap-1 font-nunito text-xs leading-relaxed text-gray-500">
+                  {TRANSLATIONS.filter((item) => item.server && serverVersions.has(item.id)).map((item) => (
+                    <p key={item.id}>
+                      <span className="font-semibold">{item.short}:</span> {item.credit.replace(/\s*Via API\.Bible$/, "")}{" "}
+                      <a href={COPYRIGHT_LINKS[item.id]} target="_blank" rel="noopener noreferrer" className="underline hover:text-[#65007f]">
+                        Publisher
+                      </a>
+                    </p>
+                  ))}
+                  <p>
+                    Text provided by{" "}
+                    <a href="https://api.bible" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#65007f]">
+                      API.Bible
+                    </a>
+                    .
+                  </p>
+                </div>
               )}
             </section>
           </div>

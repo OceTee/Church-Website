@@ -2,10 +2,14 @@
 // open licence (CC BY-SA) that only asks for a credit line, which the
 // projector shows, and come straight from free sources.
 //
-// The NLT is copyrighted: it comes through the church's own server, which
-// gets it from API.Bible's free non-commercial plan (see backend apiBible.js)
-// and only lists it once a key is set up. NIV, MSG, NKJV, ESV and AMP have no
-// such free source and need permission from their publishers.
+// NLT, NIV and MSG are copyrighted: they come through the church's own
+// server, which gets them from API.Bible's free non-commercial plan (see
+// backend apiBible.js; three copyrighted Bibles per key), and are only listed
+// once the server says they are available. NKJV, ESV and AMP have no such
+// source here and need permission from their publishers.
+//
+// A verse is { verse, text }, or { verse, through, text } where a version
+// joins several verses into one block (The Message: Psalm 23:1–3).
 //
 // Each version lists its sources in order. getbible.net and
 // bible.helloao.org serve one chapter as a small JSON file (the browser keeps
@@ -26,6 +30,12 @@ export const TRANSLATIONS = [
   { id: "nlt", short: "NLT", label: "New Living Translation", group: "English", server: true,
     sources: [["church", "nlt"]],
     credit: "Holy Bible, New Living Translation © 1996, 2004, 2015 Tyndale House Foundation. Used by permission. All rights reserved. Via API.Bible" },
+  { id: "niv", short: "NIV", label: "New International Version (2011)", group: "English", server: true,
+    sources: [["church", "niv"]],
+    credit: "Holy Bible, New International Version® NIV® © 1973, 1978, 1984, 2011 by Biblica, Inc.® Used by permission. All rights reserved worldwide. Via API.Bible" },
+  { id: "msg", short: "MSG", label: "The Message (paraphrase)", group: "English", server: true,
+    sources: [["church", "msg"]],
+    credit: "THE MESSAGE © 1993, 2002, 2018 by Eugene H. Peterson. Used by permission of NavPress. All rights reserved. Via API.Bible" },
   { id: "web", short: "WEB", label: "World English Bible", group: "English",
     sources: [["getbible", "web"], ["helloao", "ENGWEBP"], ["bibleapi", "web"]] },
   { id: "lsv", short: "LSV", label: "Literal Standard Version", group: "English",
@@ -111,7 +121,11 @@ const FETCHERS = {
     const { apiJson } = await import("../api.js");
     const data = await apiJson(`/bible/${code}/${bookNr}/${chapter}`);
     chapterMeta.set(`${code}/${bookNr}/${chapter}`, { copyright: data.copyright || "", fumsToken: data.fumsToken || "" });
-    return (data.verses || []).map((verse) => ({ verse: verse.verse, text: cleanVerseText(verse.text) }));
+    return (data.verses || []).map((verse) =>
+      verse.through > verse.verse
+        ? { verse: verse.verse, through: verse.through, text: cleanVerseText(verse.text) }
+        : { verse: verse.verse, text: cleanVerseText(verse.text) }
+    );
   },
   async bibleapi(code, bookNr, chapter) {
     const book = BOOK_BY_NR.get(bookNr);
@@ -163,7 +177,8 @@ export async function getPassage(translation, ref) {
   const version = TRANSLATION_BY_ID.get(translation) || TRANSLATIONS[0];
   const all = await getChapter(version.id, ref.bookNr, ref.chapter);
   const end = ref.verseEnd || ref.verse;
-  const verses = all.filter((verse) => verse.verse >= ref.verse && verse.verse <= end);
+  // A joined block (verses 1–3) is included when it overlaps the passage.
+  const verses = all.filter((verse) => verse.verse <= end && (verse.through || verse.verse) >= ref.verse);
   if (!verses.length) throw new Error(`${formatRef(ref)} was not found in the ${version.short}.`);
   // "John 3:16" becomes "Johanu 3:16" for a Bible with its own book names.
   const bookName = version.bookNames?.[ref.bookNr - 1];

@@ -902,9 +902,14 @@ app.delete("/api/gallery/:id", requireAuth, async (req, res) => {
 });
 
 // --- BIBLE TEXT FOR THE SCRIPTURE DISPLAY ---
-// Which copyrighted versions this server can provide ({ nlt: true }).
-app.get("/api/bible/status", (req, res) => {
-    res.json({ versions: apiBibleStatus() });
+// Which copyrighted versions this server can provide ({ nlt: true, niv: true, msg: true }).
+app.get("/api/bible/status", async (req, res) => {
+    try {
+        res.json({ versions: await apiBibleStatus() });
+    } catch (err) {
+        console.error("[bible]", err.message);
+        res.json({ versions: {} });
+    }
 });
 
 // One chapter of a copyrighted version, for the media team only (it uses up

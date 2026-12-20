@@ -39,7 +39,9 @@ export default function OnScreenPanel({ screen, settings }) {
                   <p className="line-clamp-6 flex-1">
                     {column.verses.map((verse) => (
                       <span key={verse.verse}>
-                        <sup className="mr-0.5 text-[0.6em] text-[#ffd700]/80">{verse.verse}</sup>
+                        <sup className="mr-0.5 text-[0.6em] text-[#ffd700]/80">
+                          {verse.through ? `${verse.verse}–${verse.through}` : verse.verse}
+                        </sup>
                         {verse.text}{" "}
                       </span>
                     ))}
