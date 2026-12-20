@@ -13,7 +13,7 @@ import { SpeechListener, speechSupported } from "./speech.js";
 
 const SETTINGS_KEY = "cac-scripture-settings";
 // translation: the main version; alsoShow: up to two more shown beside it.
-const DEFAULT_SETTINGS = { translation: "kjv", alsoShow: [], lang: "en-NG", quoteMode: true };
+const DEFAULT_SETTINGS = { translation: "kjv", alsoShow: [], lang: "en-NG", quoteMode: true, showHeard: false };
 const MAX_EXTRA_VERSIONS = 2;
 
 /** The versions to put on screen, main one first, without repeats. */
@@ -31,6 +31,14 @@ const QUOTE_EVERY_MS = 1200;
 const MIN_QUOTE_SCORE = 0.3;
 const STRONG_QUOTE_SCORE = 0.7;
 const HEARING_MS = 2000;
+// A reference in a phrase Chrome has not finished yet is suggested once it has
+// stayed the same for this long: during non-stop preaching Chrome can go a
+// long time without finishing a phrase.
+const INTERIM_STABLE_MS = 1200;
+// Listening this long without hearing anything earns a warning.
+const QUIET_WARNING_MS = 60 * 1000;
+// Lines kept for "Show what it hears".
+const HEARD_LINES = 6;
 
 export const SPEECH_LANGUAGES = [
   { id: "en-NG", label: "English (Nigeria)" },
@@ -85,7 +93,15 @@ class ScriptureEngine {
       suggestions: [],
       quote: "off", // off | loading | ready | error
       quoteMessage: "",
+      // For checking the set-up: recent finished phrases and the one being spoken.
+      heardLines: [],
+      heardInterim: "",
+      phrasesHeard: 0,
+      quiet: false, // listening, but nothing heard for a while
     };
+    this.interimRefs = new Map(); // key → first time seen in the unfinished phrase
+    this.lastHeardAt = 0;
+    this.startedAt = 0;
     this.listeners = new Set();
     this.listener = null;
     this.worker = null;
@@ -137,11 +153,12 @@ class ScriptureEngine {
         onStatus: ({ state, message = "" }) => this.set({ status: state, message }),
       });
     }
-    this.set({ status: "listening", message: "" });
+    this.set({ status: "listening", message: "", quiet: false });
+    this.startedAt = Date.now();
     this.listener.start();
     if (this.state.settings.quoteMode) this.ensureWorker();
     clearInterval(this.pruneTimer);
-    this.pruneTimer = setInterval(() => this.prune(), 15000);
+    this.pruneTimer = setInterval(() => this.prune(), 10000);
   }
 
   stop() {
@@ -151,7 +168,8 @@ class ScriptureEngine {
     this.quoteTimer = null;
     this.words = [];
     this.interim = "";
-    this.set({ status: "off", message: "", hearing: false });
+    this.interimRefs.clear();
+    this.set({ status: "off", message: "", hearing: false, quiet: false, heardInterim: "" });
   }
 
   updateSettings(patch) {
@@ -170,6 +188,7 @@ class ScriptureEngine {
     }
     if (patch.quoteMode === true && this.state.status !== "off") this.ensureWorker();
     if (patch.quoteMode === false) this.stopWorker();
+    if (patch.showHeard === false) this.set({ heardLines: [], heardInterim: "" });
   }
 
   /** Typed into the practice box: treated exactly like a finished phrase. */
@@ -181,8 +200,11 @@ class ScriptureEngine {
   /** Text from the recogniser (interim while the phrase is still being spoken). */
   hear(text, isFinal) {
     this.markHearing();
+    this.noteHeard(text, isFinal);
     const items = parseScripture(text);
     const { translation } = this.state.settings;
+    const now = Date.now();
+    const seenInterim = new Set();
 
     for (const item of items) {
       if (item.kind === "chapter") {
@@ -190,7 +212,18 @@ class ScriptureEngine {
         this.context = { bookNr: item.bookNr, chapter: item.chapter, at: Date.now() };
       } else if (item.kind === "ref") {
         prefetchChapter(translation, item.bookNr, item.chapter);
-        if (!isFinal) continue;
+        if (!isFinal) {
+          // Still being spoken: wait until it has stopped changing.
+          const key = refKey(item);
+          seenInterim.add(key);
+          const since = this.interimRefs.get(key);
+          if (since === undefined) {
+            this.interimRefs.set(key, now);
+            continue;
+          }
+          if (since === null || now - since < INTERIM_STABLE_MS) continue;
+          this.interimRefs.set(key, null); // suggested; not again for this phrase
+        }
         this.context = { bookNr: item.bookNr, chapter: item.chapter, at: Date.now() };
         this.suggest(item, "reference", {
           heard: snippet(text),
@@ -209,6 +242,12 @@ class ScriptureEngine {
     }
 
     if (isFinal) {
+      this.interimRefs.clear();
+    } else {
+      for (const key of this.interimRefs.keys()) if (!seenInterim.has(key)) this.interimRefs.delete(key);
+    }
+
+    if (isFinal) {
       for (const word of String(text).trim().split(/\s+/).filter(Boolean)) {
         this.words.push({ text: word, seq: this.wordSeq });
         this.wordSeq += 1;
@@ -219,6 +258,22 @@ class ScriptureEngine {
       this.interim = String(text);
     }
     this.scheduleQuoteCheck();
+  }
+
+  /** Keeps what was heard for "Show what it hears", and when. */
+  noteHeard(text, isFinal) {
+    this.lastHeardAt = Date.now();
+    const patch = { quiet: false };
+    if (isFinal) patch.phrasesHeard = this.state.phrasesHeard + 1;
+    if (this.state.settings.showHeard) {
+      if (isFinal) {
+        patch.heardLines = [...this.state.heardLines, String(text).trim()].filter(Boolean).slice(-HEARD_LINES);
+        patch.heardInterim = "";
+      } else {
+        patch.heardInterim = String(text).trim();
+      }
+    }
+    if (isFinal || this.state.quiet || this.state.settings.showHeard) this.set(patch);
   }
 
   markHearing() {
@@ -344,6 +399,10 @@ class ScriptureEngine {
 
   prune() {
     const now = Date.now();
+    if (this.state.status === "listening") {
+      const quiet = now - Math.max(this.lastHeardAt, this.startedAt) > QUIET_WARNING_MS;
+      if (quiet !== this.state.quiet) this.set({ quiet });
+    }
     const fresh = this.state.suggestions.filter((item) => now - item.at < SUGGESTION_TTL_MS);
     if (fresh.length !== this.state.suggestions.length) this.set({ suggestions: fresh });
     for (const [key, at] of this.declined) if (now - at > DECLINED_MS) this.declined.delete(key);

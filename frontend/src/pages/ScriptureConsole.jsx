@@ -143,7 +143,42 @@ export default function ScriptureConsole() {
               </span>
             </div>
             {state.message && <p className="font-nunito text-sm text-amber-800">{state.message}</p>}
+            {listening && state.quiet && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 font-nunito text-sm text-amber-800">
+                Nothing has been heard for over a minute. Check that the level bar below moves when someone speaks.
+                If it does not, Chrome is listening to the wrong input: click the microphone icon at the right of the
+                address bar (or open chrome://settings/content/microphone) and choose the mixer, then press Stop and Start.
+              </p>
+            )}
             {listening && <AudioLevel />}
+            {listening && (
+              <p className="font-nunito text-xs text-gray-500">
+                Phrases understood so far: <span className="font-semibold text-gray-700">{state.phrasesHeard}</span>
+              </p>
+            )}
+            <label className="flex items-center gap-2 font-nunito text-sm text-gray-700">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[#65007f]"
+                checked={settings.showHeard}
+                onChange={(event) => engine.updateSettings({ showHeard: event.target.checked })}
+              />
+              Show what it hears (for checking the set-up)
+            </label>
+            {settings.showHeard && (
+              <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-3 font-nunito text-sm leading-relaxed text-gray-700" aria-live="off">
+                {state.heardLines.length === 0 && !state.heardInterim ? (
+                  <p className="italic text-gray-500">{listening ? "Nothing heard yet." : "Press Start listening."}</p>
+                ) : (
+                  <>
+                    {state.heardLines.map((line, position) => (
+                      <p key={`${state.phrasesHeard}-${position}`}>{line}</p>
+                    ))}
+                    {state.heardInterim && <p className="text-gray-500">{state.heardInterim}…</p>}
+                  </>
+                )}
+              </div>
+            )}
             <p className="font-nunito text-xs text-gray-500">
               Verses read aloud (without a reference):{" "}
               <span className="font-semibold text-gray-700">{settings.quoteMode ? QUOTE_STATUS[state.quote] : "Off"}</span>

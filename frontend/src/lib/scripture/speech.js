@@ -28,6 +28,8 @@ export class SpeechListener {
     this.restartTimer = null;
     this.failures = 0;
     this.lastError = null;
+    // The phrase still being spoken, if Chrome has not finished it yet.
+    this.pending = "";
   }
 
   start() {
@@ -74,10 +76,13 @@ export class SpeechListener {
 
     recognition.onresult = (event) => {
       this.failures = 0;
+      let pending = "";
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const result = event.results[i];
         this.onText(result[0].transcript, result.isFinal);
+        if (!result.isFinal) pending += result[0].transcript;
       }
+      this.pending = pending;
     };
 
     recognition.onerror = (event) => {
@@ -94,6 +99,10 @@ export class SpeechListener {
     recognition.onend = () => {
       if (this.recognition !== recognition) return;
       this.recognition = null;
+      // Chrome drops a phrase it had not finished when a session ends (it
+      // does so every minute or so), so pass it on as finished.
+      if (this.pending.trim()) this.onText(this.pending, true);
+      this.pending = "";
       if (!this.wanted) return;
       const delay = this.lastError === "network" ? Math.min(10000, 1000 * 2 ** this.failures) : 250;
       if (this.lastError === "network") this.failures += 1;
