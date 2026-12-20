@@ -92,6 +92,8 @@ const tidy = (text) =>
     String(text)
         .replace(/\s+/g, " ")
         .replace(/\s+([,.;:!?’”)])/g, "$1")
+        // Text pieces are joined with spaces; NLT dashes are closed ("memorials—one").
+        .replace(/\s*—\s*/g, "—")
         .trim();
 
 /**
