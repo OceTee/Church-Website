@@ -184,6 +184,13 @@ const contactLimit = rateLimit(
     { limit: 5, windowMs: ONE_HOUR },
     "You have sent several messages already. Please try again later, or email us directly."
 );
+// Keyed on a one-way daily code rather than the IP, so the anonymous feedback
+// box stores nothing that could identify who used it.
+const feedbackLimit = rateLimit(
+    "feedback",
+    { limit: 5, windowMs: ONE_HOUR, anonymous: true },
+    "You have sent several pieces of feedback already. Please try again later."
+);
 
 // Upper bounds for admin-entered text, so a bad request cannot store
 // megabytes in a single row.
@@ -1322,6 +1329,74 @@ app.post("/api/contact", contactLimit, async (req, res) => {
         res.status(502).json({
             error: "Your message could not be sent just now. Please try again, or email us directly.",
         });
+    }
+});
+
+// --- ANONYMOUS FEEDBACK ---
+// A suggestion box for the church. It asks for no name or email, sends the
+// email without a reply-to address, stores nothing in the database, and its
+// rate limit keeps only a one-way daily code (see anonymousClientKey), so the
+// church receives the words and nothing about who wrote them. The message is
+// never logged.
+const FEEDBACK_TOPICS = {
+    worship: "Worship and services",
+    teaching: "Preaching and teaching",
+    welcome: "Welcome and fellowship",
+    children: "Children and youth",
+    media: "Media, sound and livestream",
+    facilities: "Building and facilities",
+    idea: "An idea or suggestion",
+    other: "Something else",
+};
+const FEEDBACK_PLACES = { ibadan: "Ibadan", scarborough: "Scarborough", online: "Online" };
+
+app.post("/api/feedback", feedbackLimit, async (req, res) => {
+    const { message, topic, location, website } = req.body || {};
+
+    // Honeypot, as on the contact form.
+    if (typeof website === "string" && website.trim() !== "") {
+        return res.json({ message: "Thank you. Your feedback has been sent anonymously." });
+    }
+
+    const body = typeof message === "string" ? message.trim() : "";
+    if (!body) return badRequest(res, "Please write your feedback before sending.");
+    if (body.length > MESSAGE_MAX) return badRequest(res, "That feedback is too long to send.");
+
+    const topicLabel = FEEDBACK_TOPICS[topic] || "Not given";
+    const placeLabel = FEEDBACK_PLACES[location] || "Not given";
+
+    const { EMAIL_USER, EMAIL_PASS, EMAIL_RECEIVER } = process.env;
+    if (!EMAIL_USER?.trim() || !EMAIL_PASS?.trim()) {
+        console.error("[feedback] EMAIL_USER/EMAIL_PASS are not set, so feedback cannot be sent.");
+        return res.status(503).json({ error: "The feedback box is not available at the moment. Please try again later." });
+    }
+
+    try {
+        const { default: nodemailer } = await import("nodemailer");
+        const transporter = nodemailer.createTransport({
+            service: "gmail",
+            auth: { user: EMAIL_USER.trim(), pass: EMAIL_PASS.replace(/\s+/g, "") },
+        });
+        const note =
+            "Sent anonymously through the website's feedback box. The website did not ask for a name or " +
+            "email, keeps no copy, and did not record who sent it.";
+        await transporter.sendMail({
+            from: `"CAC Possibility Feedback" <${EMAIL_USER.trim()}>`,
+            // Deliberately no replyTo: there is no one to reply to.
+            to: (EMAIL_RECEIVER || EMAIL_USER).trim(),
+            subject: `Anonymous feedback: ${topicLabel}`,
+            text: `${note}\n\nTopic: ${topicLabel}\nAbout: ${placeLabel}\n\nFeedback:\n${body}`,
+            html: `<p><em>${escapeHtml(note)}</em></p>
+                   <p><strong>Topic:</strong> ${escapeHtml(topicLabel)}<br/>
+                   <strong>About:</strong> ${escapeHtml(placeLabel)}</p>
+                   <p><strong>Feedback:</strong></p>
+                   <p>${escapeHtml(body).replace(/\n/g, "<br/>")}</p>`,
+        });
+        res.json({ message: "Thank you. Your feedback has been sent anonymously." });
+    } catch (err) {
+        // The error code only: never the feedback itself.
+        console.error(`[feedback] send failed: code=${err?.code ?? "?"} status=${err?.responseCode ?? "?"}`);
+        res.status(502).json({ error: "Your feedback could not be sent just now. Please try again in a few minutes." });
     }
 });
 

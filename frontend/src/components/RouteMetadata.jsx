@@ -10,6 +10,7 @@ const PAGES = {
   "/gallery": [`Photo Gallery | ${SITE}`, "Browse church photos from CAC Possibility Assembly Nation, grouped by date."],
   "/sermons": [`Sermons | ${SITE}`, "Listen to and read sermons from CAC Possibility Assembly Nation."],
   "/connect": [`Get Connected | ${SITE}`, "Plan a visit, contact CAC Possibility Assembly Nation, or follow us online."],
+  "/feedback": [`Anonymous Feedback | ${SITE}`, "Share anonymous feedback or ideas to help CAC Possibility Assembly Nation grow."],
   "/admin": [`Admin | ${SITE}`, "Church administration."],
   "/admin/scripture": [`Scripture Display | ${SITE}`, "Church administration."],
   "/admin/login": [`Admin Login | ${SITE}`, "Secure church administration login."],

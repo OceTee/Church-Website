@@ -21,6 +21,7 @@ const Gallery = lazy(() => import("../pages/Gallery"));
 const Sermons = lazy(() => import("../pages/Sermons"));
 const SermonDetail = lazy(() => import("../pages/SermonDetail"));
 const Connect = lazy(() => import("../pages/Connect"));
+const Feedback = lazy(() => import("../pages/Feedback"));
 const Login = lazy(() => import("../pages/Login"));
 const Dashboard = lazy(() => import("../pages/Dashboard"));
 const ScriptureConsole = lazy(() => import("../pages/ScriptureConsole"));
@@ -89,6 +90,7 @@ export default function AppLayout() {
                 <Route path="/sermons" element={<Sermons />} />
                 <Route path="/sermons/:id" element={<SermonDetail />} />
                 <Route path="/connect" element={<Connect />} />
+                <Route path="/feedback" element={<Feedback />} />
                 <Route path="/admin/login" element={<Login />} />
                 <Route
                   path="/admin"

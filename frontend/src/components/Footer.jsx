@@ -62,6 +62,11 @@ export default function Footer() {
                   Get Connected
                 </Link>
               </li>
+              <li>
+                <Link to="/feedback" className={linkClass}>
+                  Anonymous Feedback
+                </Link>
+              </li>
             </ul>
           </nav>
 

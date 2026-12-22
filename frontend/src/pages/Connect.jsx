@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { MapPin, Mail, Phone } from "lucide-react";
+import { MapPin, Mail, Phone, MessageSquareHeart } from "lucide-react";
+import { Link } from "react-router-dom";
 import Header from "../components/Header";
 import ServiceSchedule from "../components/ServiceSchedule";
 import SocialLinks from "../components/SocialLinks";
@@ -164,6 +165,19 @@ export default function Connect() {
             </form>
           )}
         </div>
+
+        <Link
+          to="/feedback"
+          className="surface-card flex items-center gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-6"
+        >
+          <MessageSquareHeart className="shrink-0 text-[#65007f]" size={28} aria-hidden="true" />
+          <span className="flex flex-col gap-1">
+            <span className="font-palatino text-xl font-semibold text-[#330040]">Anonymous feedback</span>
+            <span className="font-nunito text-sm text-gray-600">
+              Something we could do better, or an idea? Tell us without giving your name.
+            </span>
+          </span>
+        </Link>
 
         <div className="rounded-2xl bg-[#330040] p-6 sm:p-8">
           <h3 className="mb-4 font-palatino text-2xl font-semibold text-white">

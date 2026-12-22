@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { query, run } from "./db.js";
 
 // Fixed-window rate limiting backed by the database, so the count is shared by
@@ -45,10 +46,26 @@ export async function hit(bucket, key, { limit, windowMs }) {
     }
 }
 
-/** Express middleware that answers 429 once `limit` is exceeded. */
+/**
+ * A stand-in for the client's IP address that can't be turned back into it:
+ * a hash of the IP with today's date and the server secret. It still lets
+ * repeat senders be rate limited today, but nothing stored names an address,
+ * and tomorrow's code for the same address is unrelated.
+ */
+export function anonymousClientKey(req, now = new Date()) {
+    const day = now.toISOString().slice(0, 10);
+    const pepper = process.env.AUTH_SECRET || "cac-feedback";
+    return createHash("sha256").update(`${pepper}|${day}|${clientIp(req)}`).digest("hex").slice(0, 32);
+}
+
+/**
+ * Express middleware that answers 429 once `limit` is exceeded. With
+ * `anonymous: true` the stored key is anonymousClientKey(), not the IP.
+ */
 export function rateLimit(bucket, options, message) {
     return async (req, res, next) => {
-        const result = await hit(bucket, clientIp(req), options);
+        const key = options.anonymous ? anonymousClientKey(req) : clientIp(req);
+        const result = await hit(bucket, key, options);
         if (result.allowed) return next();
         res.setHeader("Retry-After", String(result.retryAfterSeconds));
         return res.status(429).json({ error: message });
