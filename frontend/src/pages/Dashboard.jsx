@@ -111,8 +111,13 @@ export default function Dashboard() {
           </p>
         )}
 
+        {/* A full page load, not an in-app switch: a dashboard left open since
+            before a deploy would otherwise open the old version of the page.
+            It also gives the page the /admin security policy its built-in
+            speech recogniser needs. */}
         <Link
           to="/admin/scripture"
+          reloadDocument
           className="flex items-center gap-4 rounded-2xl border border-[#65007f]/20 bg-[#65007f]/[0.04] p-4 transition hover:bg-[#65007f]/[0.08] sm:p-5"
         >
           <BookOpenText size={28} className="shrink-0 text-[#65007f]" aria-hidden="true" />
