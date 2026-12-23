@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { TOO_LOUD_ADVICE } from "../../lib/scripture/audioAdvice";
+import { inputConstraints } from "../../lib/scripture/builtinSpeech";
 
 // The meter is checked every 80 ms; over each ~3 seconds, if the signal sits
 // at the very top most of the time it is distorting (with either recogniser).
@@ -13,7 +14,7 @@ const CALM_SHARE = 0.1;
  * media team can see the mixer feed is arriving. Speech recognition uses the
  * same default input, so this is also a check that it hears the right thing.
  */
-export default function AudioLevel() {
+export default function AudioLevel({ inputId = "" }) {
   const barRef = useRef(null);
   const [label, setLabel] = useState("");
   const [problem, setProblem] = useState("");
@@ -29,7 +30,7 @@ export default function AudioLevel() {
     let frame = 0;
 
     media
-      .getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+      .getUserMedia(inputConstraints(inputId))
       .then((granted) => {
         if (!active) {
           granted.getTracks().forEach((track) => track.stop());
@@ -77,7 +78,7 @@ export default function AudioLevel() {
       stream?.getTracks().forEach((track) => track.stop());
       context?.close();
     };
-  }, []);
+  }, [inputId]);
 
   if (problem) return <p className="font-nunito text-xs text-amber-700">{problem}</p>;
 

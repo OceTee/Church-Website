@@ -112,9 +112,7 @@ export default function Dashboard() {
         )}
 
         {/* A full page load, not an in-app switch: a dashboard left open since
-            before a deploy would otherwise open the old version of the page.
-            It also gives the page the /admin security policy its built-in
-            speech recogniser needs. */}
+            before a deploy would otherwise open the old version of the page. */}
         <Link
           to="/admin/scripture"
           reloadDocument

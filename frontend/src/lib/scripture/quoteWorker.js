@@ -6,7 +6,7 @@
 // (old wording) and the Berean Standard Bible (modern wording, close to the
 // NIV and similar), so a verse is recognised however the preacher reads it.
 //
-// Messages in:  { type: "load" }   { type: "match", id, text }
+// Messages in:  { type: "load" }   { type: "match", id, text, near }
 // Messages out: { type: "ready" }  { type: "error", message }
 //               { type: "match", id, results }
 
@@ -67,7 +67,7 @@ self.onmessage = (event) => {
   if (message.type === "load") {
     if (!loading) loading = load();
   } else if (message.type === "match") {
-    const results = index ? matchQuote(index, message.text) : [];
+    const results = index ? matchQuote(index, message.text, message.near) : [];
     self.postMessage({ type: "match", id: message.id, results });
   }
 };

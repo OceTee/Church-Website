@@ -135,6 +135,41 @@ function matchBook(tokens, i, aliases) {
   return null;
 }
 
+/** A rough spelling of how a word sounds: "jennace is" and "genesis" both give "jns". */
+function soundOf(word) {
+  return word
+    .replace(/ph/g, "f")
+    .replace(/g(?=[eiy])/g, "j")
+    .replace(/c(?=[eiy])/g, "s")
+    .replace(/[cq]/g, "k")
+    .replace(/z/g, "s")
+    .replace(/[^a-z]/g, "")
+    .replace(/[aeiouyhw]/g, "")
+    .replace(/(.)\1+/g, "$1");
+}
+
+// Sounds shared by two books (or too short to mean much) are left out.
+const BOOK_SOUNDS = new Map();
+for (const book of BOOKS) {
+  if (/^\d/.test(book.name) || book.name.includes(" ")) continue;
+  const sound = soundOf(book.name.toLowerCase());
+  if (sound.length >= 3) BOOK_SOUNDS.set(sound, BOOK_SOUNDS.has(sound) ? null : book);
+}
+
+/**
+ * "Jennace is chapter one": a book name the recogniser misheard. Only trusted
+ * right before "chapter" and a number that book has.
+ */
+function misheardBook(tokens, i) {
+  if (tokens[i + 1] !== undefined && CHAPTER_WORDS.has(tokens[i + 1])) {
+    return { book: BOOK_SOUNDS.get(soundOf(tokens[i])), next: i + 1 };
+  }
+  if (CHAPTER_WORDS.has(tokens[i + 2]) && num(tokens[i + 1]) === null) {
+    return { book: BOOK_SOUNDS.get(soundOf(tokens[i] + tokens[i + 1])), next: i + 2 };
+  }
+  return null;
+}
+
 function num(token) {
   return token !== undefined && /^\d+$/.test(token) ? Number(token) : null;
 }
@@ -268,7 +303,11 @@ export function parseScripture(text, { typed = false } = {}) {
 
   let i = 0;
   while (i < tokens.length) {
-    const match = matchBook(tokens, i, aliases);
+    let match = matchBook(tokens, i, aliases);
+    if (!match && !typed && num(tokens[i]) === null) {
+      const guess = misheardBook(tokens, i);
+      if (guess?.book) match = guess;
+    }
     if (match) {
       const found = readReference(tokens, match.next, match.book);
       if (found) {

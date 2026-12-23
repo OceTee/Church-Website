@@ -5,6 +5,7 @@ import { showRef } from "../../lib/scripture/actions";
 const SOURCE_LABEL = {
   reference: "Reference said",
   "follow-up": "Follow-up verse",
+  chapter: "Chapter named, no verse yet",
   words: "Heard the words",
 };
 

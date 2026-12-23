@@ -178,3 +178,24 @@ test("does not match ordinary preaching", () => {
     assert.deepEqual(matchQuote(index, heard), [], heard);
   }
 });
+
+test("a misheard book name is recognised right before its chapter", () => {
+  const items = (text) => parseScripture(text).map((item) => [item.kind, item.bookNr, item.chapter]);
+  assert.deepEqual(items("jennace is chapter one"), [["chapter", 1, 1]]); // heard on a church recording
+  assert.deepEqual(items("filipians chapter 4"), [["chapter", 50, 4]]);
+  assert.deepEqual(items("the next chapter two of my life"), []);
+  assert.deepEqual(items("this is chapter 3"), []);
+});
+
+test("part of a verse is recognised when its words are distinctive, or near what is being read", () => {
+  const others = Array.from({ length: 3000 }, (_, i) => [2, 1 + (i % 40), 1 + Math.floor(i / 40), `common words again item${i} thing${i % 700}`]);
+  const index = buildIndex([
+    ...others,
+    [59, 1, 17, "Every good gift and every perfect gift is from above, and cometh down from the Father of lights, with whom is no variableness"],
+    [9, 9, 11, "And as they went up the hill to the city, they found young maidens going out to draw water, and said unto them, Is the seer here?"],
+  ]);
+  const first = (text, near) => matchQuote(index, text, near).map((r) => [r.bookNr, r.chapter, r.verse])[0];
+  assert.deepEqual(first("so the bible says every good and perfect gift comes from above"), [59, 1, 17]);
+  assert.equal(first("we went up the hill"), undefined);
+  assert.deepEqual(first("we went up the hill", { bookNr: 9, chapter: 9 }), [9, 9, 11]);
+});

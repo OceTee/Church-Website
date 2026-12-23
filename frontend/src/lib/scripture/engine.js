@@ -5,7 +5,7 @@
 // Two kinds of detection run side by side:
 //   - references ("John 3:16"), the main one, found in each finished phrase;
 //   - verses read aloud without a reference, matched in a background worker
-//     against the whole Bible over the last ~40 words heard.
+//     against the whole Bible over the last ~60 words heard.
 
 import { parseScripture, validRef, formatRef, refKey } from "./reference.js";
 import { getPassage, prefetchChapter, TRANSLATION_BY_ID } from "./bibleSource.js";
@@ -15,7 +15,7 @@ import { BuiltinListener, builtinSupported } from "./builtinSpeech.js";
 const SETTINGS_KEY = "cac-scripture-settings";
 // translation: the main version; alsoShow: up to two more shown beside it.
 // recogniser: "auto" picks the browser's own (Google's, in Chrome and Edge)
-// where it works and the built-in one (Vosk, any browser) everywhere else.
+// where it works and the built-in one (any browser) everywhere else.
 const DEFAULT_SETTINGS = {
   translation: "kjv",
   alsoShow: [],
@@ -23,10 +23,8 @@ const DEFAULT_SETTINGS = {
   quoteMode: true,
   showHeard: false,
   recogniser: "auto",
-  // The built-in recogniser can also listen to every word, for verses read
-  // aloud without a reference. It roughly triples the work, so it is off
-  // unless the PC is fast enough.
-  builtinWords: false,
+  // Which sound input the built-in recogniser listens to; "" is the default.
+  inputId: "",
 };
 
 export const RECOGNISERS = [
@@ -54,11 +52,13 @@ const SUGGESTION_TTL_MS = 4 * 60 * 1000;
 const MAX_SUGGESTIONS = 6;
 const DECLINED_MS = 2 * 60 * 1000;
 const CONTEXT_MS = 10 * 60 * 1000;
-const WINDOW_WORDS = 40;
+const WINDOW_WORDS = 60;
 const QUOTE_EVERY_MS = 1200;
 const MIN_QUOTE_SCORE = 0.3;
 const STRONG_QUOTE_SCORE = 0.7;
 const HEARING_MS = 2000;
+// How long to wait for the verse after a chapter is named.
+const CHAPTER_WAIT_MS = 6000;
 // A reference in a phrase Chrome has not finished yet is suggested once it has
 // stayed the same for this long: during non-stop preaching Chrome can go a
 // long time without finishing a phrase.
@@ -129,16 +129,19 @@ class ScriptureEngine {
       phrasesHeard: 0,
       quiet: false, // listening, but nothing heard for a while
     };
-    this.interimRefs = new Map(); // stream → (key → first time seen in the unfinished phrase)
+    this.interimRefs = new Map(); // key → first time seen in the unfinished phrase; null once acted on
+    this.chaptersOffered = new Map(); // "book.chapter" → when it was mentioned without a verse
+    this.chapterTimer = null;
     this.listenerKind = null;
     this.lastHeardAt = 0;
     this.startedAt = 0;
     this.listeners = new Set();
     this.listener = null;
     this.worker = null;
-    this.words = []; // [{ text, seq }]: the last ~40 finished words heard
+    this.words = []; // [{ text, seq }]: the last ~60 finished words heard
     this.wordSeq = 0;
-    this.interim = "";
+    this.interim = []; // the same for the phrase still being spoken
+    this.usedSeq = -1; // words up to here have been matched to a verse
     this.lastQuoteText = "";
     this.quoteRequests = new Map(); // request id → the words it was sent
     this.quoteTimer = null;
@@ -184,7 +187,7 @@ class ScriptureEngine {
     }
     if (!this.listener) {
       const callbacks = {
-        onText: (text, isFinal, options) => this.hear(text, isFinal, options),
+        onText: (text, isFinal) => this.hear(text, isFinal),
         onStatus: ({ state, message = "" }) => {
           // The "nothing heard" clock starts once actually listening (the
           // built-in recogniser may take a while to load first).
@@ -198,7 +201,7 @@ class ScriptureEngine {
       };
       this.listener =
         kind === "builtin"
-          ? new BuiltinListener({ ...callbacks, quotes: this.state.settings.quoteMode && this.state.settings.builtinWords })
+          ? new BuiltinListener({ ...callbacks, inputId: this.state.settings.inputId })
           : new SpeechListener({ ...callbacks, lang: this.state.settings.lang });
       this.listenerKind = kind;
     }
@@ -216,8 +219,9 @@ class ScriptureEngine {
     clearTimeout(this.quoteTimer);
     this.quoteTimer = null;
     this.words = [];
-    this.interim = "";
+    this.interim = [];
     this.interimRefs.clear();
+    clearTimeout(this.chapterTimer);
     this.set({ status: "off", message: "", hearing: false, quiet: false, heardInterim: "" });
   }
 
@@ -237,9 +241,7 @@ class ScriptureEngine {
     }
     if (patch.quoteMode === true && this.state.status !== "off") this.ensureWorker();
     if (patch.quoteMode === false) this.stopWorker();
-    if (patch.quoteMode !== undefined || patch.builtinWords !== undefined) {
-      this.listener?.setQuotes?.(settings.quoteMode && settings.builtinWords);
-    }
+    if (patch.inputId !== undefined) this.listener?.setInput?.(settings.inputId);
     // A different recogniser: restart listening with it.
     if (patch.recogniser && this.listener && this.listenerKind !== effectiveRecogniser(settings.recogniser)) {
       const wasListening = this.state.status !== "off" && this.state.status !== "error";
@@ -256,77 +258,78 @@ class ScriptureEngine {
     this.hear(text, true);
   }
 
-  /**
-   * Text from the recogniser (interim while the phrase is still being
-   * spoken). The built-in recogniser sends two streams: "references" (Bible
-   * words only, used for references) and "words" (everything); the browser's
-   * recogniser sends one.
-   */
-  hear(text, isFinal, { stream = "all" } = {}) {
+  /** Text from the recogniser (interim while the phrase is still being spoken). */
+  hear(text, isFinal) {
     this.markHearing();
-    this.noteHeard(stream === "references" ? `(references) ${text}` : text, isFinal);
-    const items = parseScripture(text);
+    this.noteHeard(text, isFinal);
     const { translation } = this.state.settings;
     const now = Date.now();
-    const seenInterim = new Set();
-    if (!this.interimRefs.has(stream)) this.interimRefs.set(stream, new Map());
-    const interimRefs = this.interimRefs.get(stream);
+    const seen = new Set();
+    // Whether something in a phrase still being spoken can be acted on: once
+    // it has stayed the same for a moment, and only once per phrase.
+    const settled = (key) => {
+      seen.add(key);
+      const since = this.interimRefs.get(key);
+      if (since === null) return isFinal;
+      if (isFinal) return true;
+      if (since === undefined) this.interimRefs.set(key, now);
+      if (since === undefined || now - since < INTERIM_STABLE_MS) return false;
+      this.interimRefs.set(key, null);
+      return true;
+    };
 
-    for (const item of items) {
-      if (item.kind === "chapter") {
-        prefetchChapter(translation, item.bookNr, item.chapter);
-        this.context = { bookNr: item.bookNr, chapter: item.chapter, at: Date.now() };
-      } else if (item.kind === "ref") {
-        prefetchChapter(translation, item.bookNr, item.chapter);
-        if (!isFinal) {
-          // Still being spoken: wait until it has stopped changing.
-          const key = refKey(item);
-          seenInterim.add(key);
-          const since = interimRefs.get(key);
-          if (since === undefined) {
-            interimRefs.set(key, now);
-            continue;
-          }
-          if (since === null || now - since < INTERIM_STABLE_MS) continue;
-          interimRefs.set(key, null); // suggested; not again for this phrase
-        }
-        this.context = { bookNr: item.bookNr, chapter: item.chapter, at: Date.now() };
-        this.suggest(item, "reference", {
-          heard: snippet(text),
-          alternatives: item.alternatives || [],
-        });
-      } else if (item.kind === "verse" && isFinal) {
+    for (const item of parseScripture(text)) {
+      if (item.kind === "verse") {
         const context = this.context;
-        if (context && Date.now() - context.at < CONTEXT_MS) {
-          this.suggest(
-            { bookNr: context.bookNr, chapter: context.chapter, verse: item.verse, verseEnd: item.verseEnd },
-            "follow-up",
-            { heard: snippet(text) }
-          );
+        if (!context || now - context.at >= CONTEXT_MS) continue;
+        const ref = { bookNr: context.bookNr, chapter: context.chapter, verse: item.verse, verseEnd: item.verseEnd };
+        if (settled(refKey(ref))) this.suggest(ref, "follow-up", { heard: snippet(text) });
+        continue;
+      }
+      prefetchChapter(translation, item.bookNr, item.chapter);
+      this.context = { bookNr: item.bookNr, chapter: item.chapter, at: now };
+      if (item.kind === "ref") {
+        if (settled(refKey(item))) {
+          this.suggest(item, "reference", { heard: snippet(text), alternatives: item.alternatives || [] });
         }
+      } else if (settled(`${item.bookNr}.${item.chapter}`)) {
+        this.awaitVerse(item, snippet(text));
       }
     }
 
-    if (isFinal) {
-      interimRefs.clear();
-    } else {
-      for (const key of interimRefs.keys()) if (!seenInterim.has(key)) interimRefs.delete(key);
-    }
+    if (isFinal) this.interimRefs.clear();
+    else for (const key of this.interimRefs.keys()) if (!seen.has(key)) this.interimRefs.delete(key);
 
-    // The Bible-words-only stream says nothing about verses read aloud.
-    if (stream === "references") return;
-
+    // Every word gets a number, so words already matched to a verse can be
+    // passed over even while their phrase is still growing.
+    const words = String(text).trim().split(/\s+/).filter(Boolean);
+    const numbered = words.map((word, i) => ({ text: word, seq: this.wordSeq + i }));
     if (isFinal) {
-      for (const word of String(text).trim().split(/\s+/).filter(Boolean)) {
-        this.words.push({ text: word, seq: this.wordSeq });
-        this.wordSeq += 1;
-      }
-      if (this.words.length > WINDOW_WORDS) this.words = this.words.slice(-WINDOW_WORDS);
-      this.interim = "";
+      this.words = [...this.words, ...numbered].slice(-WINDOW_WORDS);
+      this.wordSeq += words.length;
+      this.interim = [];
     } else {
-      this.interim = String(text);
+      this.interim = numbered;
     }
     this.scheduleQuoteCheck();
+  }
+
+  /**
+   * A chapter without a verse ("Genesis chapter twelve"): the verse usually
+   * follows in a moment. If it does not, the start of the chapter is offered.
+   */
+  awaitVerse({ bookNr, chapter }, heard) {
+    const key = `${bookNr}.${chapter}`;
+    const now = Date.now();
+    if (now - (this.chaptersOffered.get(key) || -Infinity) < DECLINED_MS) return;
+    this.chaptersOffered.set(key, now);
+    clearTimeout(this.chapterTimer);
+    this.chapterTimer = setTimeout(() => {
+      const here = { bookNr, chapter };
+      if (sameChapter(this.shown, here) || this.state.suggestions.some((item) => sameChapter(item.ref, here))) return;
+      this.suggest({ ...here, verse: 1, verseEnd: 1 }, "chapter", { heard });
+    }, CHAPTER_WAIT_MS);
+    this.chapterTimer.unref?.(); // in tests, do not hold Node open
   }
 
   /** Keeps what was heard for "Show what it hears", and when. */
@@ -400,12 +403,15 @@ class ScriptureEngine {
       if (suggestions.some((item) => before(item.ref)) || (this.shown && before(this.shown))) return;
     }
 
+    // Now that the verse is known, the start of the chapter is no longer a guess.
+    suggestions = suggestions.filter((item) => !(item.source === "chapter" && sameChapter(item.ref, ref)));
+
     const suggestion = {
       id: this.nextId,
       key,
       ref,
       label: formatRef(ref),
-      source, // reference | follow-up | words
+      source, // reference | follow-up | chapter | words
       strong: source === "reference" || (score !== null && score >= STRONG_QUOTE_SCORE),
       confirmed: false,
       heard,
@@ -475,6 +481,7 @@ class ScriptureEngine {
     const fresh = this.state.suggestions.filter((item) => now - item.at < SUGGESTION_TTL_MS);
     if (fresh.length !== this.state.suggestions.length) this.set({ suggestions: fresh });
     for (const [key, at] of this.declined) if (now - at > DECLINED_MS) this.declined.delete(key);
+    for (const [key, at] of this.chaptersOffered) if (now - at > DECLINED_MS) this.chaptersOffered.delete(key);
   }
 
   // --- Verses read aloud (background) -----------------------------------
@@ -516,11 +523,11 @@ class ScriptureEngine {
 
       // The words that matched are used up, so the next check cannot match
       // them again (a neighbouring verse often shares most of them).
-      const lastSeq = best.toWord < request.finals ? request.firstSeq + best.toWord : request.firstSeq + request.finals - 1;
-      this.words = this.words.filter((word) => word.seq > lastSeq);
+      this.usedSeq = Math.max(this.usedSeq, request[best.toWord]?.seq ?? -1);
       this.lastQuoteText = "";
+      this.scheduleQuoteCheck();
 
-      const matched = request.words.slice(best.fromWord, best.toWord + 1);
+      const matched = request.slice(best.fromWord, best.toWord + 1).map((word) => word.text);
       const heard = (matched.length > 20 ? "…" : "") + matched.slice(-20).join(" ");
       const strong = best.score >= STRONG_QUOTE_SCORE;
       if (strong) this.context = { bookNr: best.bookNr, chapter: best.chapter, at: Date.now() };
@@ -537,18 +544,18 @@ class ScriptureEngine {
     if (!this.worker || this.state.quote !== "ready" || this.quoteTimer) return;
     this.quoteTimer = setTimeout(() => {
       this.quoteTimer = null;
-      const finals = this.words.map((word) => word.text);
-      const interim = this.interim.trim().split(/\s+/).filter(Boolean);
-      const words = [...finals, ...interim];
-      const text = words.join(" ");
+      const words = [...this.words, ...this.interim].filter((word) => word.seq > this.usedSeq).slice(-WINDOW_WORDS);
+      const text = words.map((word) => word.text).join(" ");
       if (!text || text === this.lastQuoteText) return;
       this.lastQuoteText = text;
       const id = this.nextQuoteId;
       this.nextQuoteId += 1;
-      this.quoteRequests.set(id, { firstSeq: this.words[0]?.seq ?? this.wordSeq, finals: finals.length, words });
+      this.quoteRequests.set(id, words);
       // Only the latest few requests can still be answered.
       for (const key of this.quoteRequests.keys()) if (key < id - 5) this.quoteRequests.delete(key);
-      this.worker?.postMessage({ type: "match", id, text });
+      // Within the chapter being read, a few words are enough to follow along.
+      const near = this.context && Date.now() - this.context.at < CONTEXT_MS ? this.context : null;
+      this.worker?.postMessage({ type: "match", id, text, near });
     }, QUOTE_EVERY_MS);
   }
 }

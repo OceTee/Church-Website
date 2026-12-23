@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Mic, MicOff, MonitorUp, Settings2, FlaskConical } from "lucide-react";
 import Header from "../components/Header";
 import AudioLevel from "../components/scripture/AudioLevel";
+import InputPicker from "../components/scripture/InputPicker";
 import SuggestionList from "../components/scripture/SuggestionList";
 import OnScreenPanel from "../components/scripture/OnScreenPanel";
 import VersePicker from "../components/scripture/VersePicker";
@@ -176,7 +177,8 @@ export default function ScriptureConsole() {
                 address bar (or open chrome://settings/content/microphone) and choose the mixer, then press Stop and Start.
               </p>
             )}
-            {listening && <AudioLevel />}
+            {recogniser === "builtin" && <InputPicker inputId={settings.inputId} />}
+            {listening && <AudioLevel key={settings.inputId} inputId={recogniser === "builtin" ? settings.inputId : ""} />}
             {listening && (
               <p className="font-nunito text-xs text-gray-500">
                 Phrases understood so far: <span className="font-semibold text-gray-700">{state.phrasesHeard}</span>
@@ -324,6 +326,11 @@ export default function ScriptureConsole() {
               </select>
               <p className="mt-1 font-nunito text-xs text-gray-500">
                 Automatic uses Google&apos;s in Chrome and Edge, and the built-in one in Brave, Chromium and Firefox.
+                The built-in one is the{" "}
+                <a href="https://huggingface.co/Banafo/Kroko-ASR" target="_blank" rel="noopener noreferrer" className="underline">
+                  Kroko ASR
+                </a>{" "}
+                English community model (CC BY-SA).
               </p>
             </div>
             <div>
@@ -348,23 +355,9 @@ export default function ScriptureConsole() {
                 onChange={(event) => engine.updateSettings({ quoteMode: event.target.checked })}
               />
               <span>
-                Also recognise verses read aloud without a reference (with Google&apos;s recogniser, or with the
-                built-in one when the box below is ticked). This downloads the KJV and a modern version
+                Also recognise verses read aloud without a reference  This downloads the KJV and a modern version
                 (BSB) once, a few megabytes, and runs in the background, so it works whichever version is on screen.
                 Turn it off if the PC struggles.
-              </span>
-            </label>
-            <label className="flex items-start gap-3 font-nunito text-sm text-gray-700 sm:col-span-2">
-              <input
-                type="checkbox"
-                className="mt-1 h-4 w-4 accent-[#65007f]"
-                checked={settings.builtinWords}
-                onChange={(event) => engine.updateSettings({ builtinWords: event.target.checked })}
-              />
-              <span>
-                Built-in recogniser: also listen to every word, for verses read aloud. This needs a fast computer
-                (it about triples the work) and switches itself off if the PC can&apos;t keep up. Spoken references
-                work without it.
               </span>
             </label>
           </div>

@@ -109,8 +109,21 @@ export function buildIndex(entries) {
 // help find a verse; they still count when checking word order.
 const RARE_IDF = 2;
 const MIN_HEARD_WORDS = 6;
-const CANDIDATES = 12;
+const CANDIDATES = 30;
 const MIN_CANDIDATE_SCORE = 8;
+
+// Preachers mostly quote part of a verse, loosely: "every good and perfect
+// gift", "say to this mountain". Such a fragment is accepted for how
+// distinctive its words are (the sum of their rarity), however little of the
+// verse it covers. On 55 minutes of the church's recordings these limits found
+// five more real quotations at the cost of one wrong suggestion.
+const DISTINCTIVE = 19;
+const VERY_DISTINCTIVE = 21;
+const CLEAR_LEAD = 4; // over the next best verse elsewhere
+// Within the chapter being read, much less is needed.
+const DISTINCTIVE_NEARBY = 11;
+// Turns distinctiveness into the same 0-1 score as a full reading.
+const FULL_CONFIDENCE = 30;
 
 /** Longest common subsequence, returning its length and where it falls in `heard`. */
 function alignment(verse, heard) {
@@ -143,14 +156,38 @@ function alignment(verse, heard) {
   return matched;
 }
 
+/** The most distinctive close-knit run of matched words: { weight, count, from, to }. */
+function bestRun(matched, heard, idf) {
+  let best = null;
+  for (let a = 0; a < matched.length; a += 1) {
+    let weight = 0;
+    let rare = 0;
+    const counted = new Set();
+    for (let b = a; b < matched.length; b += 1) {
+      const term = heard[matched[b]];
+      if (!counted.has(term)) {
+        counted.add(term);
+        weight += idf[term];
+        if (idf[term] >= RARE_IDF) rare += 1;
+      }
+      const count = b - a + 1;
+      const compact = count / (matched[b] - matched[a] + 1);
+      if (count < 4 || rare < 2 || compact < 0.6) continue;
+      if (!best || weight * compact > best.weight) best = { weight: weight * compact, count, from: matched[a], to: matched[b] };
+    }
+  }
+  return best;
+}
+
 /**
  * Returns the verses that what was heard is most likely reading, best first:
  * [{ bookNr, chapter, verse, score, coverage, fromWord, toWord }]. fromWord
  * and toWord are the first and last of the heard words (counted by spaces in
  * `text`) that matched. Several entries with almost the same score are
- * parallel passages (the same words in two books).
+ * parallel passages (the same words in two books). `near` is the chapter
+ * being read, if known ({ bookNr, chapter }).
  */
-export function matchQuote(index, text) {
+export function matchQuote(index, text, near = null) {
   const words = String(text ?? "").trim().split(/\s+/).filter(Boolean);
   const heard = [];
   const wordOf = [];
@@ -161,7 +198,7 @@ export function matchQuote(index, text) {
     }
   });
   const known = heard.filter((t) => t >= 0);
-  if (known.length < MIN_HEARD_WORDS) return [];
+  if (known.length < (near ? 4 : MIN_HEARD_WORDS)) return [];
 
   const { scratch, idf, starts, postings } = index;
   const touched = [];
@@ -181,30 +218,50 @@ export function matchQuote(index, text) {
   for (const v of touched) scratch[v] = 0;
 
   const results = [];
+  const runs = [];
   for (const v of candidates) {
     const verse = index.tokens.subarray(index.offsets[v], index.offsets[v + 1]);
     const matched = alignment(verse, heard);
     const length = matched.length;
-    if (length < 5) continue;
+    if (length < 4) continue;
+    const ref = { bookNr: index.refs[v * 3], chapter: index.refs[v * 3 + 1], verse: index.refs[v * 3 + 2] };
+    const run = bestRun(matched, heard, idf);
+    if (run) runs.push({ ref, run, size: verse.length });
 
+    // Most of the verse, read more or less word for word.
     let rare = 0;
     for (const position of matched) if (idf[heard[position]] >= RARE_IDF) rare += 1;
-    if (rare < 2) continue;
-
-    const span = matched[length - 1] - matched[0] + 1;
-    const compact = length / span;
+    const compact = length / (matched[length - 1] - matched[0] + 1);
     const coverage = length / verse.length;
-    if (compact < 0.6) continue;
+    if (length < 5 || known.length < MIN_HEARD_WORDS || rare < 2 || compact < 0.6) continue;
     if (!(coverage >= 0.6 || (length >= 10 && coverage >= 0.4))) continue;
-
     results.push({
-      bookNr: index.refs[v * 3],
-      chapter: index.refs[v * 3 + 1],
-      verse: index.refs[v * 3 + 2],
+      ...ref,
       score: Math.min(1, coverage) * compact,
       coverage: Math.min(1, coverage),
       fromWord: wordOf[matched[0]],
       toWord: wordOf[matched[length - 1]],
+    });
+  }
+
+  // Part of a verse, recognised by how distinctive its words are.
+  const neighbours = (p, q) => p.bookNr === q.bookNr && p.chapter === q.chapter && Math.abs(p.verse - q.verse) <= 1;
+  runs.sort((p, q) => q.run.weight - p.run.weight);
+  for (const { ref, run, size } of runs) {
+    const rival = runs.find((other) => !neighbours(other.ref, ref));
+    const lead = run.weight - (rival ? rival.run.weight : 0);
+    const nearby = near && near.bookNr === ref.bookNr && near.chapter === ref.chapter;
+    const accepted =
+      run.weight >= VERY_DISTINCTIVE ||
+      (run.weight >= DISTINCTIVE && lead >= CLEAR_LEAD) ||
+      (nearby && run.weight >= DISTINCTIVE_NEARBY && lead >= 0);
+    if (!accepted) continue;
+    results.push({
+      ...ref,
+      score: Math.min(0.95, run.weight / FULL_CONFIDENCE),
+      coverage: Math.min(1, run.count / size),
+      fromWord: wordOf[run.from],
+      toWord: wordOf[run.to],
     });
   }
 
